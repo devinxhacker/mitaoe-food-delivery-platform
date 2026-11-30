@@ -66,16 +66,35 @@ public class RestaurantMenuController {
     public List<RestaurantEntity> getRestaurants(
             @RequestParam(required = false) Double lat,
             @RequestParam(required = false) Double lng,
-            @RequestParam(defaultValue = "8000") double radiusMeters
+            @RequestParam(defaultValue = "8000") double radiusMeters,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId
     ) {
+        List<RestaurantEntity> restaurants;
         if (lat != null && lng != null) {
-            return restaurantRepo.findNearbyRestaurants(lat, lng, radiusMeters);
+            restaurants = restaurantRepo.findNearbyRestaurants(lat, lng, radiusMeters);
+        } else {
+            restaurants = restaurantRepo.findAll();
         }
-        return restaurantRepo.findAll();
+        if ("ADMIN".equals(role)) return restaurants;
+        if ("RESTAURANT_OWNER".equals(role) && userId != null) {
+            return restaurants.stream().filter(r -> userId.equals(r.getOwnerId())).toList();
+        }
+        return restaurants.stream()
+                .filter(r -> Boolean.TRUE.equals(r.getIsOpen()) && Boolean.TRUE.equals(r.getFssaiVerified()))
+                .toList();
     }
 
     @PostMapping("/restaurants")
-    public RestaurantEntity createRestaurant(@RequestBody RestaurantEntity req) {
+    public ResponseEntity<?> createRestaurant(
+            @RequestBody RestaurantEntity req,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+    ) {
+        if (!"ADMIN".equals(role)
+                && (!"RESTAURANT_OWNER".equals(role) || userId == null || !userId.equals(req.getOwnerId()))) {
+            return ResponseEntity.status(403).body(Map.of("error", "Restaurant owner or admin access required"));
+        }
         if (req.getRestId() == null) {
             req.setRestId(UUID.randomUUID());
         }
@@ -90,7 +109,7 @@ public class RestaurantMenuController {
                 4.5, req.getPrepTimeMins() == null ? 25 : req.getPrepTimeMins(), true, false
         );
         syncSearchIndexOnBoot();
-        return restaurantRepo.findById(req.getRestId()).orElse(req);
+        return ResponseEntity.ok(restaurantRepo.findById(req.getRestId()).orElse(req));
     }
 
     @GetMapping("/menus/{restId}")
@@ -106,21 +125,40 @@ public class RestaurantMenuController {
     }
 
     @PostMapping("/menus")
-    public MenuItemDocument addMenuItem(@RequestBody MenuItemDocument item) {
+    public ResponseEntity<?> addMenuItem(
+            @RequestBody MenuItemDocument item,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+    ) {
+        if (!canManageRestaurant(role, userId, item.getRestId())) {
+            return ResponseEntity.status(403).body(Map.of("error", "You can only manage your own restaurant menu"));
+        }
+        if (item.getName() == null || item.getName().isBlank() || item.getPrice() == null
+                || item.getPrice().signum() <= 0 || item.getRestId() == null || item.getRestId().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Menu item name and a positive price are required"));
+        }
         MenuItemDocument saved = menuRepo.save(item);
         redisTemplate.delete("menu:rest:" + saved.getRestId());
         syncSearchIndexOnBoot();
         kafkaTemplate.send(KafkaTopics.MENU_UPDATED, saved.getRestId(), saved.getId());
-        return saved;
+        return ResponseEntity.ok(saved);
     }
 
     @PatchMapping("/menus/{itemId}/stock")
-    public ResponseEntity<MenuItemDocument> toggleStock(@PathVariable String itemId, @RequestBody Map<String, Boolean> body) {
+    public ResponseEntity<?> toggleStock(
+            @PathVariable String itemId,
+            @RequestBody Map<String, Boolean> body,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+    ) {
         return menuRepo.findById(itemId).map(item -> {
+            if (!canManageRestaurant(role, userId, item.getRestId())) {
+                return ResponseEntity.status(403).<Object>body(Map.of("error", "You can only manage your own restaurant menu"));
+            }
             item.setInStock(body.getOrDefault("inStock", true));
             MenuItemDocument updated = menuRepo.save(item);
             redisTemplate.delete("menu:rest:" + updated.getRestId());
-            return ResponseEntity.ok(updated);
+            return ResponseEntity.ok((Object) updated);
         }).orElse(ResponseEntity.notFound().build());
     }
 
@@ -130,10 +168,32 @@ public class RestaurantMenuController {
     }
 
     @PatchMapping("/restaurants/{restId}/verify")
-    public ResponseEntity<RestaurantEntity> verifyRestaurant(@PathVariable UUID restId) {
+    public ResponseEntity<RestaurantEntity> verifyRestaurant(
+            @PathVariable UUID restId,
+            @RequestHeader(value = "X-User-Role", required = false) String role
+    ) {
+        if (!"ADMIN".equals(role)) return ResponseEntity.status(403).build();
         return restaurantRepo.findById(restId).map(r -> {
             r.setFssaiVerified(true);
             return ResponseEntity.ok(restaurantRepo.save(r));
         }).orElse(ResponseEntity.notFound().build());
+    }
+
+    private boolean canManageRestaurant(String role, UUID userId, String restId) {
+        if ("ADMIN".equals(role)) return true;
+        if (!"RESTAURANT_OWNER".equals(role) || userId == null || restId == null) return false;
+        UUID restaurantId;
+        try {
+            restaurantId = UUID.fromString(restId);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        Boolean ownsRestaurant = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM restaurants WHERE rest_id = ? AND owner_id = ?)",
+                Boolean.class,
+                restaurantId,
+                userId
+        );
+        return Boolean.TRUE.equals(ownsRestaurant);
     }
 }

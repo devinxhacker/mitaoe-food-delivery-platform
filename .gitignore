@@ -1,0 +1,371 @@
+# Compiled class file
+*.class
+
+# Log file
+*.log
+logs/
+*.log.*
+
+# BlueJ files
+*.ctxt
+
+# Mobile Tools for Java (J2ME)
+.mtj.tmp/
+
+# Package Files #
+*.jar
+*.war
+*.nar
+*.ear
+*.zip
+*.tar.gz
+*.rar
+
+# virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
+hs_err_pid*
+
+# =========================
+# IDE - IntelliJ IDEA
+# =========================
+.idea/
+*.iml
+*.iws
+*.ipr
+*.swp
+*.swo
+*~
+.DS_Store
+
+# =========================
+# IDE - VSCode
+# =========================
+.vscode/
+*.code-workspace
+
+# =========================
+# IDE - Eclipse
+# =========================
+.classpath
+.project
+.settings/
+.metadata
+bin/
+tmp/
+*.tmp
+
+# =========================
+# IDE - Sublime Text
+# =========================
+*.sublime-project
+*.sublime-workspace
+
+# =========================
+# IDE - NetBeans
+# =========================
+nbproject/
+nbbuild/
+dist/
+build/
+
+# =========================
+# Maven
+# =========================
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+.flattened-pom.xml
+.m2/
+.mvn/wrapper/maven-wrapper.jar
+.mvn/wrapper/maven-wrapper.properties
+
+# =========================
+# Gradle
+# =========================
+.gradle
+gradle-app.setting
+!gradle-wrapper.jar
+.gradle/
+build/
+gradle/
+gradlew
+gradlew.bat
+
+# =========================
+# Node.js / npm
+# =========================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# =========================
+# Frontend Build Output
+# =========================
+frontend/dist/
+frontend/build/
+frontend/.env.local
+frontend/.env.*.local
+
+# =========================
+# Vite
+# =========================
+.vite/
+
+# =========================
+# Docker
+# =========================
+docker-compose.override.yml
+.dockerignore
+
+# =========================
+# Database
+# =========================
+*.db
+*.sqlite
+*.sqlite3
+database.sqlite
+database.sqlite3
+
+# =========================
+# PostgreSQL
+# =========================
+pgdata/
+postgres_data/
+
+# =========================
+# MongoDB
+# =========================
+mongo_data/
+mongodb_data/
+
+# =========================
+# Redis
+# =========================
+redis_data/
+dump.rdb
+
+# =========================
+# Elasticsearch
+# =========================
+es_data/
+elasticsearch_data/
+
+# =========================
+# Environment Variables
+# =========================
+.env
+.env.local
+.env.*.local
+.env.production.local
+.env.development.local
+.env.test.local
+
+# =========================
+# OS Specific
+# =========================
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+desktop.ini
+
+# =========================
+# System Files
+# =========================
+.vscode-upload/
+.history/
+.idea_modules/
+
+# =========================
+# Build Artifacts
+# =========================
+out/
+bin/
+build/
+dist/
+*.exe
+*.app
+
+# =========================
+# Temporary Files
+# =========================
+*.tmp
+*.temp
+*.bak
+*.backup
+*.orig
+*.rej
+
+# =========================
+# Certificates
+# =========================
+*.pem
+*.key
+*.crt
+*.cert
+*.pfx
+*.p12
+
+# =========================
+# Credentials & Secrets
+# =========================
+secrets/
+.aws/credentials
+.ssh/
+*.pem
+private_key*
+.credentials
+
+# =========================
+# Spring Boot Specific
+# =========================
+.classpath
+.project
+.settings/
+target/
+bin/
+*.rar
+.vscode/
+
+# =========================
+# Application Properties
+# =========================
+application-dev.properties
+application-prod.properties
+application-test.properties
+application*.yml
+!application.yml
+!application-*.yml
+
+# =========================
+# Logs and Traces
+# =========================
+logs/
+*.log
+trace/
+*.trace
+
+# =========================
+# Misc
+# =========================
+*.orig
+.ruby-version
+.ruby-gemset
+*.seed
+*.pid.lock
+.cache/
+.parcel-cache
+.next
+out
+dist
+.cache
+
+# =========================
+# Project Specific
+# =========================
+# Kafka data
+kafka_data/
+zookeeper_data/
+
+# Cache directories
+.cache/
+cache/
+
+# Local development overrides
+docker-compose.local.yml
+.env.local.example
+
+# IDE specific files
+.editorconfig
+.gitattributes
+
+# Documentation build artifacts
+site/
+docs/build/
+docs/_build/
+
+# Test coverage reports
+coverage/
+.coverage
+htmlcov/
+
+# =========================
+# Node modules lock (but keep package.json)
+# =========================
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+
+# =========================
+# Frontend environment files
+# =========================
+frontend/.env
+frontend/.env.local
+frontend/.env.*.local
+
+# =========================
+# Backend configuration overrides
+# =========================
+application-local.properties
+application-dev.properties
+application-local.yml
+
+# =========================
+# Debug/Development
+# =========================
+debug.log
+*.jdwp.conf
+
+# =========================
+# Misc IDEs
+# =========================
+*.swp
+*.swo
+*~
+.vim
+.emacs
+*.geany
+*.kate-swp
+
+# =========================
+# macOS
+# =========================
+.AppleDouble
+.LSOverride
+._*
+.DS_Store
+.apdisk
+
+# =========================
+# Windows
+# =========================
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# =========================
+# Linux
+# =========================
+.directory
+.Trash-*
+
+# =========================
+# Keep important files
+# =========================
+!.gitkeep
+!.env.example
+!application.properties
+!application.yml

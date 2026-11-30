@@ -70,8 +70,33 @@ public class CartAndOrderController {
     @Transactional
     public ResponseEntity<OrderEntity> placeOrder(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader,
-            @RequestBody PlaceOrderRequest req
+            @RequestBody PlaceOrderRequest req,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId
     ) throws Exception {
+        if (!"CUSTOMER".equals(role) || userId == null || !userId.equals(req.getCustId())) {
+            return ResponseEntity.status(403).build();
+        }
+        if (req.getItems() == null || req.getItems().isEmpty()
+                || req.getItems().stream().anyMatch(item -> item.getQty() == null || item.getQty() <= 0
+                || item.getPrice() == null || item.getPrice().signum() <= 0)) {
+            return ResponseEntity.badRequest().build();
+        }
+        Boolean validAddress = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM addresses WHERE addr_id = ? AND user_id = ?)",
+                Boolean.class,
+                req.getAddrId(),
+                userId
+        );
+        Boolean availableRestaurant = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM restaurants WHERE rest_id = ? AND is_open = TRUE AND fssai_verified = TRUE)",
+                Boolean.class,
+                req.getRestId()
+        );
+        if (!Boolean.TRUE.equals(validAddress) || !Boolean.TRUE.equals(availableRestaurant)) {
+            return ResponseEntity.badRequest().build();
+        }
+
         String idemKey = (idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank())
                 ? idempotencyKeyHeader
                 : UUID.randomUUID().toString();
@@ -162,10 +187,26 @@ public class CartAndOrderController {
     @Transactional
     public ResponseEntity<OrderEntity> transitionOrderState(
             @PathVariable UUID orderId,
-            @RequestBody Map<String, String> body
+            @RequestBody Map<String, String> body,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId
     ) throws Exception {
-        OrderState nextState = OrderState.valueOf(body.get("status"));
+        if (!"ADMIN".equals(role) && !"RESTAURANT_OWNER".equals(role)) {
+            return ResponseEntity.status(403).build();
+        }
+        OrderState nextState;
+        try {
+            nextState = OrderState.valueOf(body.get("status"));
+        } catch (IllegalArgumentException | NullPointerException e) {
+            return ResponseEntity.badRequest().build();
+        }
         return orderRepository.findById(orderId).map(order -> {
+            if ("RESTAURANT_OWNER".equals(role) && !isRestaurantOwner(order.getRestId(), userId)) {
+                return ResponseEntity.status(403).<OrderEntity>build();
+            }
+            if (!isValidTransition(order.getStatus(), nextState)) {
+                return ResponseEntity.badRequest().<OrderEntity>build();
+            }
             order.setStatus(nextState);
             order.setUpdatedAt(Instant.now());
             OrderEntity updated = orderRepository.save(order);
@@ -179,30 +220,32 @@ public class CartAndOrderController {
                     case READY -> KafkaTopics.ORDER_READY;
                     case DELIVERED -> KafkaTopics.ORDER_DELIVERED;
                     case CANCELLED -> KafkaTopics.ORDER_CANCELLED;
-                    default -> KafkaTopics.ORDER_ACCEPTED;
+                    default -> null;
                 };
 
-                OrderDomainEvent event = OrderDomainEvent.builder()
-                        .eventId(UUID.randomUUID())
-                        .orderId(updated.getOrderId())
-                        .customerId(updated.getCustId())
-                        .restaurantId(updated.getRestId())
-                        .status(nextState.name())
-                        .totalAmount(updated.getTotalAmt())
-                        .pickupLat(((Number) restCoords.get("lat")).doubleValue())
-                        .pickupLng(((Number) restCoords.get("lng")).doubleValue())
-                        .dropLat(((Number) addrCoords.get("lat")).doubleValue())
-                        .dropLng(((Number) addrCoords.get("lng")).doubleValue())
-                        .message("Order status updated to " + nextState.name())
-                        .occurredAt(Instant.now())
-                        .build();
+                if (topic != null) {
+                    OrderDomainEvent event = OrderDomainEvent.builder()
+                            .eventId(UUID.randomUUID())
+                            .orderId(updated.getOrderId())
+                            .customerId(updated.getCustId())
+                            .restaurantId(updated.getRestId())
+                            .status(nextState.name())
+                            .totalAmount(updated.getTotalAmt())
+                            .pickupLat(((Number) restCoords.get("lat")).doubleValue())
+                            .pickupLng(((Number) restCoords.get("lng")).doubleValue())
+                            .dropLat(((Number) addrCoords.get("lat")).doubleValue())
+                            .dropLng(((Number) addrCoords.get("lng")).doubleValue())
+                            .message("Order status updated to " + nextState.name())
+                            .occurredAt(Instant.now())
+                            .build();
 
-                OutboxEventEntity outbox = new OutboxEventEntity();
-                outbox.setAggregateId(updated.getOrderId());
-                outbox.setOrderId(updated.getOrderId());
-                outbox.setTopic(topic);
-                outbox.setPayload(objectMapper.writeValueAsString(event));
-                outboxRepository.save(outbox);
+                    OutboxEventEntity outbox = new OutboxEventEntity();
+                    outbox.setAggregateId(updated.getOrderId());
+                    outbox.setOrderId(updated.getOrderId());
+                    outbox.setTopic(topic);
+                    outbox.setPayload(objectMapper.writeValueAsString(event));
+                    outboxRepository.save(outbox);
+                }
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
@@ -213,10 +256,17 @@ public class CartAndOrderController {
 
     @PostMapping("/orders/{orderId}/cancel")
     @Transactional
-    public ResponseEntity<?> cancelWithinGraceWindow(@PathVariable UUID orderId) {
+    public ResponseEntity<?> cancelWithinGraceWindow(
+            @PathVariable UUID orderId,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId
+    ) {
         return orderRepository.findById(orderId).map(order -> {
+            if (!"ADMIN".equals(role) && (!"CUSTOMER".equals(role) || !order.getCustId().equals(userId))) {
+                return ResponseEntity.status(403).body(Map.of("error", "You can only cancel your own orders"));
+            }
             long elapsedSeconds = Duration.between(order.getCreatedAt(), Instant.now()).getSeconds();
-            if (elapsedSeconds > 60 && order.getStatus() != OrderState.PLACED) {
+            if (elapsedSeconds > 60 || (order.getStatus() != OrderState.PLACED && order.getStatus() != OrderState.PAYMENT_PENDING)) {
                 return ResponseEntity.badRequest().body(Map.of(
                         "error", "The 60-second instant cancellation window has closed because preparation has started."
                 ));
@@ -228,13 +278,68 @@ public class CartAndOrderController {
     }
 
     @GetMapping("/orders")
-    public List<OrderEntity> listOrders(
+    public ResponseEntity<?> listOrders(
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
             @RequestParam(required = false) UUID custId,
             @RequestParam(required = false) UUID restId
     ) {
-        if (custId != null) return orderRepository.findByCustIdOrderByCreatedAtDesc(custId);
-        if (restId != null) return orderRepository.findByRestIdOrderByCreatedAtDesc(restId);
-        return orderRepository.findAll();
+        if (role == null || userId == null) {
+            return ResponseEntity.status(401).body(Map.of("error", "Authentication is required"));
+        }
+        if ("ADMIN".equals(role)) {
+            if (custId != null) return ResponseEntity.ok(orderRepository.findByCustIdOrderByCreatedAtDesc(custId));
+            if (restId != null) return ResponseEntity.ok(orderRepository.findByRestIdOrderByCreatedAtDesc(restId));
+            return ResponseEntity.ok(orderRepository.findAll());
+        }
+        if ("CUSTOMER".equals(role)) {
+            if (custId != null && !custId.equals(userId)) {
+                return ResponseEntity.status(403).body(Map.of("error", "You can only view your own orders"));
+            }
+            return ResponseEntity.ok(orderRepository.findByCustIdOrderByCreatedAtDesc(userId));
+        }
+        if ("RESTAURANT_OWNER".equals(role)) {
+            List<UUID> ownedRestaurants = jdbcTemplate.query(
+                    "SELECT rest_id FROM restaurants WHERE owner_id = ?",
+                    (rs, row) -> rs.getObject("rest_id", UUID.class),
+                    userId
+            );
+            if (restId != null) {
+                if (!ownedRestaurants.contains(restId)) {
+                    return ResponseEntity.status(403).body(Map.of("error", "You can only view your restaurant orders"));
+                }
+                return ResponseEntity.ok(orderRepository.findByRestIdOrderByCreatedAtDesc(restId));
+            }
+            return ResponseEntity.ok(ownedRestaurants.stream()
+                    .flatMap(id -> orderRepository.findByRestIdOrderByCreatedAtDesc(id).stream())
+                    .sorted(Comparator.comparing(OrderEntity::getCreatedAt).reversed())
+                    .toList());
+        }
+        return ResponseEntity.status(403).body(Map.of("error", "This account cannot view orders"));
+    }
+
+    private boolean isRestaurantOwner(UUID restaurantId, UUID ownerId) {
+        if (ownerId == null) return false;
+        Boolean ownsRestaurant = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM restaurants WHERE rest_id = ? AND owner_id = ?)",
+                Boolean.class,
+                restaurantId,
+                ownerId
+        );
+        return Boolean.TRUE.equals(ownsRestaurant);
+    }
+
+    private boolean isValidTransition(OrderState current, OrderState next) {
+        if (current == next) return true;
+        if (next == OrderState.CANCELLED) {
+            return current != OrderState.DELIVERED && current != OrderState.CANCELLED;
+        }
+        return switch (current) {
+            case PLACED, PAID -> next == OrderState.ACCEPTED;
+            case ACCEPTED -> next == OrderState.PREPARING;
+            case PREPARING -> next == OrderState.READY;
+            default -> false;
+        };
     }
 
     @Data

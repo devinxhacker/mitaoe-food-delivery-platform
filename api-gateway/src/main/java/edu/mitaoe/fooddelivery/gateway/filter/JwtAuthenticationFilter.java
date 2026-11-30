@@ -40,6 +40,14 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        ServerHttpRequest sanitizedRequest = exchange.getRequest().mutate()
+                .headers(headers -> {
+                    headers.remove("X-User-Id");
+                    headers.remove("X-User-Role");
+                })
+                .build();
+        exchange = exchange.mutate().request(sanitizedRequest).build();
+
         String path = exchange.getRequest().getURI().getPath();
         String authHeader = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
 
@@ -50,8 +58,10 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
                 Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
 
                 ServerHttpRequest mutated = exchange.getRequest().mutate()
-                        .header("X-User-Id", claims.getSubject())
-                        .header("X-User-Role", String.valueOf(claims.get("role")))
+                        .headers(headers -> {
+                            headers.set("X-User-Id", claims.getSubject());
+                            headers.set("X-User-Role", String.valueOf(claims.get("role")));
+                        })
                         .build();
 
                 return chain.filter(exchange.mutate().request(mutated).build());

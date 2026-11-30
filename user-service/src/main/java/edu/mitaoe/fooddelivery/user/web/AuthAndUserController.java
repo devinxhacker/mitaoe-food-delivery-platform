@@ -33,6 +33,9 @@ public class AuthAndUserController {
 
     @PostMapping("/auth/register")
     public ResponseEntity<?> register(@RequestBody RegisterRequest req) {
+        if (req.getRole() == UserRole.ADMIN) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Admin accounts cannot be created through public registration"));
+        }
         if (userRepository.findByEmail(req.getEmail()).isPresent()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Email already registered"));
         }
@@ -86,21 +89,65 @@ public class AuthAndUserController {
                 .orElseGet(() -> ResponseEntity.status(401).body(Map.of("error", "Invalid email or password. Please check your credentials and retry.")));
     }
 
+    @GetMapping("/users")
+    public ResponseEntity<?> listUsers(@RequestHeader(value = "X-User-Role", required = false) String role) {
+        if (!"ADMIN".equals(role)) {
+            return ResponseEntity.status(403).body(Map.of("error", "Admin access required"));
+        }
+        return ResponseEntity.ok(userRepository.findAll().stream()
+                .map(this::publicUserDetails)
+                .toList());
+    }
+
     @GetMapping("/users/{userId}")
-    public ResponseEntity<User> getUser(@PathVariable UUID userId) {
+    public ResponseEntity<?> getUser(
+            @PathVariable UUID userId,
+            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole
+    ) {
+        if (!"ADMIN".equals(requesterRole) && !userId.equals(requesterId)) {
+            return ResponseEntity.status(403).body(Map.of("error", "You can only view your own profile"));
+        }
         return userRepository.findById(userId)
-                .map(ResponseEntity::ok)
+                .map(user -> ResponseEntity.ok(publicUserDetails(user)))
                 .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/addresses/{userId}")
-    public List<Address> getAddresses(@PathVariable UUID userId) {
-        return addressRepository.findByUserId(userId);
+    public ResponseEntity<?> getAddresses(
+            @PathVariable UUID userId,
+            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole
+    ) {
+        if (!"ADMIN".equals(requesterRole) && !userId.equals(requesterId)) {
+            return ResponseEntity.status(403).body(Map.of("error", "You can only view your own addresses"));
+        }
+        return ResponseEntity.ok(addressRepository.findByUserId(userId));
     }
 
     @PostMapping("/addresses")
-    public Address addAddress(@RequestBody Address address) {
-        return addressRepository.save(address);
+    public ResponseEntity<?> addAddress(
+            @RequestBody Address address,
+            @RequestHeader(value = "X-User-Id", required = false) UUID requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String requesterRole
+    ) {
+        if (!"CUSTOMER".equals(requesterRole) || requesterId == null || address.getUserId() == null
+                || !address.getUserId().equals(requesterId)) {
+            return ResponseEntity.status(403).body(Map.of("error", "Customers can only add their own addresses"));
+        }
+        address.setAddrId(null);
+        return ResponseEntity.ok(addressRepository.save(address));
+    }
+
+    private Map<String, Object> publicUserDetails(User user) {
+        return Map.of(
+                "userId", user.getUserId(),
+                "name", user.getName(),
+                "email", user.getEmail(),
+                "phone", user.getPhone(),
+                "role", user.getRole(),
+                "createdAt", user.getCreatedAt()
+        );
     }
 
     private String generateToken(User user) {

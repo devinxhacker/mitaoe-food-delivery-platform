@@ -12,6 +12,7 @@ import org.springframework.data.geo.*;
 import org.springframework.data.redis.connection.RedisGeoCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -33,6 +34,7 @@ public class DeliveryAndTrackingController {
     private static final String ACTIVE_DRIVERS_GEO_KEY = "drivers:active";
 
     private final DeliveryRepository deliveryRepository;
+    private final JdbcTemplate jdbcTemplate;
     private final StringRedisTemplate redisTemplate;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final SimpMessagingTemplate messagingTemplate;
@@ -72,23 +74,61 @@ public class DeliveryAndTrackingController {
     }
 
     @GetMapping("/available")
-    public List<DeliveryEntity> listAvailableDeliveries() {
-        return deliveryRepository.findByStatus("SEARCHING_DRIVER");
+    public ResponseEntity<?> listAvailableDeliveries(
+            @RequestHeader(value = "X-User-Role", required = false) String role
+    ) {
+        if (!"DELIVERY_PARTNER".equals(role) && !"ADMIN".equals(role)) {
+            return ResponseEntity.status(403).body(Map.of("error", "Delivery partner or admin access required"));
+        }
+        return ResponseEntity.ok(deliveryRepository.findByStatus("SEARCHING_DRIVER"));
+    }
+
+    @GetMapping("/partner/{partnerId}")
+    public ResponseEntity<?> getPartnerDeliveries(
+            @PathVariable UUID partnerId,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role
+    ) {
+        if (!"ADMIN".equals(role) && (!"DELIVERY_PARTNER".equals(role) || !partnerId.equals(userId))) {
+            return ResponseEntity.status(403).body(Map.of("error", "You can only view your own deliveries"));
+        }
+        return ResponseEntity.ok(deliveryRepository.findByPartnerId(partnerId));
     }
 
     @GetMapping("/order/{orderId}")
-    public ResponseEntity<DeliveryEntity> getByOrderId(@PathVariable UUID orderId) {
-        return deliveryRepository.findByOrderId(orderId)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+    public ResponseEntity<?> getByOrderId(
+            @PathVariable UUID orderId,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role
+    ) {
+        return deliveryRepository.findByOrderId(orderId).map(delivery -> {
+            boolean allowed = "ADMIN".equals(role);
+            if ("CUSTOMER".equals(role) && userId != null) {
+                Boolean ownsOrder = jdbcTemplate.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM orders WHERE order_id = ? AND cust_id = ?)",
+                        Boolean.class,
+                        orderId,
+                        userId
+                );
+                allowed = Boolean.TRUE.equals(ownsOrder);
+            } else if ("DELIVERY_PARTNER".equals(role)) {
+                allowed = userId != null && userId.equals(delivery.getPartnerId());
+            }
+            return allowed ? ResponseEntity.ok(delivery) : ResponseEntity.status(403).build();
+        }).orElse(ResponseEntity.notFound().build());
     }
 
     @PostMapping("/{orderId}/claim")
     @Transactional
     public ResponseEntity<?> claimDelivery(
             @PathVariable UUID orderId,
-            @RequestBody ClaimRequest req
+            @RequestBody ClaimRequest req,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role
     ) throws Exception {
+        if (!"DELIVERY_PARTNER".equals(role) || req.getPartnerId() == null || !req.getPartnerId().equals(userId)) {
+            return ResponseEntity.status(403).body(Map.of("error", "You can only claim a delivery for your own account"));
+        }
         String lockKey = "order:lock:" + orderId;
         Boolean acquired = redisTemplate.opsForValue()
                 .setIfAbsent(lockKey, req.getPartnerId().toString(), Duration.ofSeconds(30));
@@ -147,7 +187,14 @@ public class DeliveryAndTrackingController {
     @MessageMapping("/gps/update")
     @PostMapping("/gps")
     @Transactional
-    public ResponseEntity<DeliveryEntity> updateLiveGps(@RequestBody GpsPing ping) {
+    public ResponseEntity<DeliveryEntity> updateLiveGps(
+            @RequestBody GpsPing ping,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role
+    ) {
+        if (!"DELIVERY_PARTNER".equals(role) || ping.getPartnerId() == null || !ping.getPartnerId().equals(userId)) {
+            return ResponseEntity.status(403).build();
+        }
         redisTemplate.opsForGeo().add(
                 ACTIVE_DRIVERS_GEO_KEY,
                 new Point(ping.getLng(), ping.getLat()),
@@ -168,8 +215,15 @@ public class DeliveryAndTrackingController {
 
     @PostMapping("/{orderId}/complete")
     @Transactional
-    public ResponseEntity<DeliveryEntity> completeDelivery(@PathVariable UUID orderId) throws Exception {
+    public ResponseEntity<DeliveryEntity> completeDelivery(
+            @PathVariable UUID orderId,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role
+    ) throws Exception {
         return deliveryRepository.findByOrderId(orderId).map(delivery -> {
+                if (!"DELIVERY_PARTNER".equals(role) || userId == null || !userId.equals(delivery.getPartnerId())) {
+                return ResponseEntity.status(403).<DeliveryEntity>build();
+            }
             delivery.setStatus("DELIVERED");
             delivery.setEtaMins(0);
             DeliveryEntity saved = deliveryRepository.save(delivery);

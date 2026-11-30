@@ -168,11 +168,11 @@ CREATE TABLE IF NOT EXISTS processed_events (
 
 -- Seed Initial MITAOE Alandi / Pune Demo Data
 INSERT INTO users (user_id, name, email, phone, password_hash, role) VALUES
-  ('11111111-1111-1111-1111-111111111111', 'Kiran Nandi', 'kiran@mitaoe.ac.in', '+919876543210', '$2a$10$dXJ3SW6G7P50lGmMkkmwe.20cQQubK3.HZWzG3YB1tlRy.fqvM/BG', 'CUSTOMER'),
-  ('22222222-2222-2222-2222-222222222222', 'Pranav Walunj (Owner)', 'owner@mitaoe.ac.in', '+919876543211', '$2a$10$dXJ3SW6G7P50lGmMkkmwe.20cQQubK3.HZWzG3YB1tlRy.fqvM/BG', 'RESTAURANT_OWNER'),
-  ('33333333-3333-3333-3333-333333333333', 'Uday Sapate (Rider)', 'rider@mitaoe.ac.in', '+919876543212', '$2a$10$dXJ3SW6G7P50lGmMkkmwe.20cQQubK3.HZWzG3YB1tlRy.fqvM/BG', 'DELIVERY_PARTNER'),
-  ('44444444-4444-4444-4444-444444444444', 'Anushka Jadhav (Admin)', 'admin@mitaoe.ac.in', '+919876543213', '$2a$10$dXJ3SW6G7P50lGmMkkmwe.20cQQubK3.HZWzG3YB1tlRy.fqvM/BG', 'ADMIN')
-ON CONFLICT DO NOTHING;
+  ('11111111-1111-1111-1111-111111111111', 'Kiran Nandi', 'kiran@mitaoe.ac.in', '+919876543210', '$2a$10$nXiBJ06YRlo5dun3Fjk95OIFUmQrznN8xydX0Av2WZo4bKYB1DzwG', 'CUSTOMER'),
+  ('22222222-2222-2222-2222-222222222222', 'Pranav Walunj (Owner)', 'owner@mitaoe.ac.in', '+919876543211', '$2a$10$nXiBJ06YRlo5dun3Fjk95OIFUmQrznN8xydX0Av2WZo4bKYB1DzwG', 'RESTAURANT_OWNER'),
+  ('33333333-3333-3333-3333-333333333333', 'Uday Sapate (Rider)', 'rider@mitaoe.ac.in', '+919876543212', '$2a$10$nXiBJ06YRlo5dun3Fjk95OIFUmQrznN8xydX0Av2WZo4bKYB1DzwG', 'DELIVERY_PARTNER'),
+  ('44444444-4444-4444-4444-444444444444', 'Anushka Jadhav (Admin)', 'admin@mitaoe.ac.in', '+919876543213', '$2a$10$nXiBJ06YRlo5dun3Fjk95OIFUmQrznN8xydX0Av2WZo4bKYB1DzwG', 'ADMIN')
+ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash;
 
 INSERT INTO customers (user_id, loyalty_pts) VALUES ('11111111-1111-1111-1111-111111111111', 250) ON CONFLICT DO NOTHING;
 INSERT INTO restaurant_owners (user_id, fssai_id, bank_id) VALUES ('22222222-2222-2222-2222-222222222222', 'FSSAI115260009182', 'HDFC0001234') ON CONFLICT DO NOTHING;
@@ -180,15 +180,20 @@ INSERT INTO delivery_partners (user_id, vehicle_no, status, rating, current_lat,
 INSERT INTO admins (user_id, access_lvl) VALUES ('44444444-4444-4444-4444-444444444444', 5) ON CONFLICT DO NOTHING;
 
 INSERT INTO addresses (addr_id, user_id, label, full_address, lat, lng, pincode) VALUES
-  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-111111111111', 'MITAOE Campus Hostel', 'MIT Academy of Engineering, Dehu Phata, Alandi, Pune', 18.6761, 73.8921, '412105')
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-111111111111', 'MITAOE Campus Hostel', 'MIT Academy of Engineering, Dehu Phata, Alandi, Pune', 18.6761, 73.8921, '412105'),
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab', '11111111-1111-1111-1111-111111111111', 'Alandi Home', 'Alandi-Moshi Road, Alandi, Pune', 18.6770, 73.8950, '412105')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO restaurants (rest_id, owner_id, name, cuisine, city_id, address_text, lat, lng, geo_point, avg_rating, prep_time_mins, is_open, fssai_verified) VALUES
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '22222222-2222-2222-2222-222222222222', 'Sahyadri Spice & Thali House', 'Maharashtrian, North Indian', 'PUNE', 'Alandi-Moshi Road, Alandi, Pune', 18.6775, 73.8938, ST_SetSRID(ST_MakePoint(73.8938, 18.6775), 4326), 4.7, 20, TRUE, TRUE),
-  ('cccccccc-cccc-cccc-cccc-cccccccccccc', '22222222-2222-2222-2222-222222222222', 'Deccan Crust Woodfired Pizzas', 'Italian, Fast Food', 'PUNE', 'Chikhali-Moshi Highway, Pune', 18.6690, 73.8480, ST_SetSRID(ST_MakePoint(73.8480, 18.6690), 4326), 4.5, 25, TRUE, TRUE)
+  ('cccccccc-cccc-cccc-cccc-cccccccccccc', '22222222-2222-2222-2222-222222222222', 'Deccan Crust Woodfired Pizzas', 'Italian, Fast Food', 'PUNE', 'Chikhali-Moshi Highway, Pune', 18.6690, 73.8480, ST_SetSRID(ST_MakePoint(73.8480, 18.6690), 4326), 4.5, 25, TRUE, TRUE),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbd', '22222222-2222-2222-2222-222222222222', 'North Indian Kitchen', 'North Indian', 'PUNE', 'Alandi-Moshi Road, Alandi, Pune', 18.6800, 73.8870, ST_SetSRID(ST_MakePoint(73.8870, 18.6800), 4326), 4.6, 28, TRUE, FALSE),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbe', '22222222-2222-2222-2222-222222222222', 'Kerala Spice House', 'South Indian, Seafood', 'PUNE', 'Dehu Phata, Alandi, Pune', 18.6730, 73.9000, ST_SetSRID(ST_MakePoint(73.9000, 18.6730), 4326), 4.5, 24, TRUE, TRUE)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO coupons (code, discount_pct, max_discount, valid_until) VALUES
   ('MITAOE20', 20.0, 100.00, '2027-12-31'),
-  ('FIRST50', 50.0, 120.00, '2027-12-31')
+  ('FIRST50', 50.0, 120.00, '2027-12-31'),
+  ('ALANDI10', 10.0, 80.00, '2027-12-31'),
+  ('PUNE25', 25.0, 150.00, '2027-12-31')
 ON CONFLICT DO NOTHING;

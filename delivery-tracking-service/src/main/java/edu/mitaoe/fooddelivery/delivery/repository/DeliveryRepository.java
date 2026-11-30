@@ -10,4 +10,5 @@ import java.util.UUID;
 public interface DeliveryRepository extends JpaRepository<DeliveryEntity, UUID> {
     Optional<DeliveryEntity> findByOrderId(UUID orderId);
     List<DeliveryEntity> findByStatus(String status);
+    List<DeliveryEntity> findByPartnerId(UUID partnerId);
 }

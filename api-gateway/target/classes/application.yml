@@ -27,7 +27,7 @@ spring:
         - id: user-service
           uri: ${USER_SERVICE_URI:http://localhost:8081}
           predicates:
-            - Path=/api/auth/**,/api/users/**,/api/addresses/**
+            - Path=/api/auth/**,/api/users,/api/users/**,/api/addresses/**
         - id: restaurant-menu-service
           uri: ${RESTAURANT_SERVICE_URI:http://localhost:8082}
           predicates:

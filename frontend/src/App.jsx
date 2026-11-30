@@ -1,51 +1,355 @@
-import React, { useState, useEffect } from "react";
-import { Routes, Route, NavLink, Navigate } from "react-router-dom";
+import React, { useState, useEffect, createContext, useContext, useCallback } from "react";
+import { Routes, Route, NavLink, Navigate, useNavigate } from "react-router-dom";
 import {
   Utensils, Store, Bike, ShieldCheck, Search, ShoppingBag,
-  Clock, CheckCircle2, MapPin, Star, AlertTriangle, RotateCcw
+  Clock, CheckCircle2, MapPin, Star, AlertTriangle, RotateCcw,
+  LogOut, Eye, EyeOff, Mail, Lock, Phone, User, LogIn, RefreshCw, Plus,
+  Check, X, PackageCheck, Navigation
 } from "lucide-react";
 import VegIndicator from "./components/VegIndicator.jsx";
 
-const DEMO_USERS = {
-  CUSTOMER: { id: "11111111-1111-1111-1111-111111111111", name: "Kiran Nandi", addrId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" },
-  RESTAURANT: { id: "22222222-2222-2222-2222-222222222222", restId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", name: "Sahyadri Spice & Thali" },
-  RIDER: { id: "33333333-3333-3333-3333-333333333333", name: "Uday Sapate (MH-14-KL-4821)" },
-  ADMIN: { id: "44444444-4444-4444-4444-444444444444", name: "Anushka Jadhav (Platform Admin)" },
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
+const ROLE_HOME = {
+  CUSTOMER: "/app",
+  RESTAURANT_OWNER: "/restaurant/orders",
+  DELIVERY_PARTNER: "/rider/jobs",
+  ADMIN: "/admin/overview",
 };
 
-const ORDER_STEPS = ["PLACED", "PAID", "ACCEPTED", "PREPARING", "READY", "PICKED_UP", "DELIVERED"];
+async function apiRequest(path, token, options = {}) {
+  const headers = { ...options.headers };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+  const text = await response.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  if (!response.ok) {
+    throw new Error(data?.error || data?.message || `Request failed (${response.status})`);
+  }
+  return data;
+}
+
+// ==================== AUTH CONTEXT ====================
+const AuthContext = createContext(null);
+
+function AuthProvider({ children }) {
+  const [user, setUser] = useState(() => {
+    const storedUser = localStorage.getItem("user");
+    if (!storedUser) return null;
+    try {
+      return JSON.parse(storedUser);
+    } catch {
+      localStorage.removeItem("user");
+      return null;
+    }
+  });
+  const [token, setToken] = useState(localStorage.getItem("token") || "");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (token) {
+      localStorage.setItem("token", token);
+      localStorage.setItem("user", JSON.stringify(user));
+    } else {
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+    }
+  }, [token, user]);
+
+  const api = useCallback((path, options = {}) => apiRequest(path, token, options), [token]);
+
+  const establishSession = (data) => {
+    const loggedInUser = { userId: data.userId, name: data.name, role: data.role };
+    setToken(data.token);
+    setUser(loggedInUser);
+    return loggedInUser;
+  };
+
+  const login = async (email, password) => {
+    setLoading(true);
+    try {
+      const data = await apiRequest("/api/auth/login", "", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      return establishSession(data);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const register = async (details) => {
+    setLoading(true);
+    try {
+      const data = await apiRequest("/api/auth/register", "", {
+        method: "POST",
+        body: JSON.stringify(details),
+      });
+      return establishSession(data);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const logout = () => {
+    setToken("");
+    setUser(null);
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, token, loading, login, register, logout, api }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("useAuth must be used within AuthProvider");
+  return context;
+}
+
+// ==================== LOGIN PAGE ====================
+function LoginPage() {
+  const navigate = useNavigate();
+  const { login, register, loading } = useAuth();
+  const [mode, setMode] = useState("login");
+  const [role, setRole] = useState("CUSTOMER");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("kiran@mitaoe.ac.in");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("demo123");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    try {
+      const loggedInUser = mode === "register"
+        ? await register({ name, email, phone, password, role: "CUSTOMER" })
+        : await login(email, password);
+      navigate(ROLE_HOME[loggedInUser.role] || "/app", { replace: true });
+    } catch (error) {
+      setError(error.message);
+    }
+  };
+
+  const fillDemo = () => {
+    const demoAccounts = {
+      CUSTOMER: { email: "kiran@mitaoe.ac.in", password: "demo123" },
+      RESTAURANT_OWNER: { email: "owner@mitaoe.ac.in", password: "demo123" },
+      DELIVERY_PARTNER: { email: "rider@mitaoe.ac.in", password: "demo123" },
+      ADMIN: { email: "admin@mitaoe.ac.in", password: "demo123" },
+    };
+    const demo = demoAccounts[role];
+    setEmail(demo.email);
+    setPassword(demo.password);
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-orange-600 to-orange-800 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-8 space-y-6">
+        <div className="flex justify-center">
+          <div className="w-16 h-16 rounded-2xl bg-orange-600 flex items-center justify-center font-bold text-3xl text-white">
+            M
+          </div>
+        </div>
+
+        <div className="text-center">
+          <h1 className="text-2xl font-bold text-slate-900">MITAOE FoodGrid</h1>
+          <p className="mt-1 text-sm text-slate-600">{mode === "register" ? "Create your customer account" : "Order from local restaurants"}</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {mode === "login" && <div>
+            <label className="block text-sm font-bold text-slate-700 mb-2">Role</label>
+            <select
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              className="w-full px-4 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-orange-600"
+            >
+              <option value="CUSTOMER">👤 Customer</option>
+              <option value="RESTAURANT_OWNER">🍳 Restaurant Owner</option>
+              <option value="DELIVERY_PARTNER">🚴 Delivery Partner</option>
+              <option value="ADMIN">⚙️ Admin</option>
+            </select>
+          </div>}
+
+          {mode === "register" && <>
+            <label className="block text-sm font-bold text-slate-700">Name
+              <input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" className="mt-2 w-full rounded-lg border border-slate-300 px-4 py-2" />
+            </label>
+            <label className="block text-sm font-bold text-slate-700">Phone
+              <input required value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" className="mt-2 w-full rounded-lg border border-slate-300 px-4 py-2" />
+            </label>
+          </>}
+
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-2">Email</label>
+            <div className="relative">
+              <Mail className="w-5 h-5 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter email"
+                className="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-orange-600"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-2">Password</label>
+            <div className="relative">
+              <Lock className="w-5 h-5 text-slate-400 absolute left-3 top-3" />
+              <input
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={mode === "register" ? 8 : undefined}
+                autoComplete={mode === "register" ? "new-password" : "current-password"}
+                placeholder="Enter password"
+                className="w-full pl-10 pr-10 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-orange-600"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
+              >
+                {showPassword ? <Eye className="w-5 h-5" /> : <EyeOff className="w-5 h-5" />}
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-300 text-red-900 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {mode === "login" && <button
+            type="button"
+            onClick={fillDemo}
+            className="w-full text-xs font-semibold text-slate-600 hover:text-slate-900 py-2"
+          >
+            👉 Auto-fill Demo Credentials
+          </button>}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full px-4 py-3 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:bg-slate-400 text-white font-bold flex items-center justify-center gap-2"
+          >
+            <LogIn className="w-5 h-5" />
+            {loading ? "Please wait..." : mode === "register" ? "Create account" : "Login"}
+          </button>
+        </form>
+
+        <button type="button" onClick={() => { setError(""); setMode((current) => current === "login" ? "register" : "login"); }} className="w-full text-sm font-semibold text-orange-700 hover:text-orange-900">
+          {mode === "login" ? "New here? Create a customer account" : "Already have an account? Sign in"}
+        </button>
+
+        {mode === "login" && <div className="text-center text-xs text-slate-600">
+          <p className="font-semibold mb-2">Demo Credentials:</p>
+          <p>Customer: kiran@mitaoe.ac.in</p>
+          <p>Restaurant: owner@mitaoe.ac.in</p>
+          <p>Driver: rider@mitaoe.ac.in</p>
+          <p>Admin: admin@mitaoe.ac.in</p>
+          <p className="mt-2">Password: demo123 (all accounts)</p>
+        </div>}
+      </div>
+    </div>
+  );
+}
+
+// ==================== MAIN APP ====================
+export { AuthProvider };
 
 export default function App() {
+  const { user, token, logout } = useAuth();
+
+  if (!token || !user) {
+    return <LoginPage />;
+  }
+
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="bg-slate-900 text-white sticky top-0 z-40 shadow-md">
-        <nav aria-label="Stakeholder Portals" className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <header className="bg-gradient-to-r from-slate-900 to-orange-900 text-white sticky top-0 z-40 shadow-md">
+        <nav className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-orange-600 flex items-center justify-center font-bold text-lg">
-              M
-            </div>
+            <div className="w-10 h-10 rounded-xl bg-orange-600 flex items-center justify-center font-bold text-lg">M</div>
             <div>
-              <h1 className="font-bold text-base leading-tight">MITAOE FoodGrid</h1>
-              <p className="text-xs text-slate-300">Event-Driven Polyglot Delivery Ecosystem</p>
+              <h1 className="font-bold text-base">MITAOE FoodGrid</h1>
+              <p className="text-xs text-slate-300">{user?.name || "User"}</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <PortalTab to="/app" icon={<Utensils className="w-4 h-4" />} label="Customer App" />
-            <PortalTab to="/restaurant" icon={<Store className="w-4 h-4" />} label="Restaurant Portal" />
-            <PortalTab to="/rider" icon={<Bike className="w-4 h-4" />} label="Delivery Partner" />
-            <PortalTab to="/admin" icon={<ShieldCheck className="w-4 h-4" />} label="Admin Console" />
+            {user?.role === "CUSTOMER" && (
+              <>
+                <PortalTab to="/app" icon={<Utensils className="w-4 h-4" />} label="Browse Food" />
+                <PortalTab to="/orders" icon={<Clock className="w-4 h-4" />} label="My Orders" />
+              </>
+            )}
+            {user?.role === "RESTAURANT_OWNER" && (
+              <>
+                <PortalTab to="/restaurant/orders" icon={<Clock className="w-4 h-4" />} label="Kitchen" />
+                <PortalTab to="/restaurant/menu" icon={<Store className="w-4 h-4" />} label="Menu" />
+              </>
+            )}
+            {user?.role === "DELIVERY_PARTNER" && (
+              <>
+                <PortalTab to="/rider/jobs" icon={<Bike className="w-4 h-4" />} label="Available Jobs" />
+                <PortalTab to="/rider/active" icon={<MapPin className="w-4 h-4" />} label="Active Delivery" />
+              </>
+            )}
+            {user?.role === "ADMIN" && (
+              <PortalTab to="/admin/overview" icon={<ShieldCheck className="w-4 h-4" />} label="Admin Console" />
+            )}
+
+            <button
+              onClick={logout}
+              className="ml-auto min-h-[48px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold text-sm flex items-center gap-2"
+            >
+              <LogOut className="w-4 h-4" />
+              Logout
+            </button>
           </div>
         </nav>
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 pb-28">
         <Routes>
-          <Route path="/" element={<Navigate to="/app" replace />} />
-          <Route path="/app" element={<CustomerPortal />} />
-          <Route path="/restaurant" element={<RestaurantPortal />} />
-          <Route path="/rider" element={<DeliveryPartnerPortal />} />
-          <Route path="/admin" element={<AdminPortal />} />
+          <Route path="/" element={<Navigate to={ROLE_HOME[user.role] || "/app"} replace />} />
+          {user?.role === "CUSTOMER" && (
+            <>
+              <Route path="/app" element={<CustomerPortal />} />
+              <Route path="/orders" element={<CustomerOrders />} />
+            </>
+          )}
+          {user?.role === "RESTAURANT_OWNER" && (
+            <>
+              <Route path="/restaurant/orders" element={<RestaurantPortal />} />
+              <Route path="/restaurant/menu" element={<RestaurantMenu />} />
+            </>
+          )}
+          {user?.role === "DELIVERY_PARTNER" && (
+            <>
+              <Route path="/rider/jobs" element={<DeliveryPartnerPortal />} />
+              <Route path="/rider/active" element={<ActiveDelivery />} />
+            </>
+          )}
+          {user?.role === "ADMIN" && <Route path="/admin/overview" element={<AdminPortal />} />}
         </Routes>
       </main>
     </div>
@@ -58,9 +362,7 @@ function PortalTab({ to, icon, label }) {
       to={to}
       className={({ isActive }) =>
         `min-h-[48px] px-4 rounded-xl inline-flex items-center gap-2 text-sm font-semibold transition ${
-          isActive
-            ? "bg-orange-600 text-white shadow"
-            : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+          isActive ? "bg-orange-600 text-white shadow" : "bg-slate-800 text-slate-200 hover:bg-slate-700"
         }`
       }
     >
@@ -70,693 +372,808 @@ function PortalTab({ to, icon, label }) {
   );
 }
 
-/* ==================== 1. CUSTOMER APP (/app) ==================== */
+function money(value) {
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(Number(value || 0));
+}
+
+function formatDate(value) {
+  return value ? new Date(value).toLocaleString() : "—";
+}
+
+function StatusBadge({ status }) {
+  const styles = {
+    DELIVERED: "bg-emerald-100 text-emerald-800",
+    PAID: "bg-blue-100 text-blue-800",
+    READY: "bg-cyan-100 text-cyan-800",
+    CANCELLED: "bg-red-100 text-red-800",
+    SEARCHING_DRIVER: "bg-amber-100 text-amber-800",
+  };
+  return (
+    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${styles[status] || "bg-slate-100 text-slate-700"}`}>
+      {String(status || "UNKNOWN").replaceAll("_", " ")}
+    </span>
+  );
+}
+
+function nextOrderStatuses(status) {
+  const next = {
+    PLACED: ["ACCEPTED"],
+    PAYMENT_PENDING: ["ACCEPTED"],
+    PAID: ["ACCEPTED"],
+    ACCEPTED: ["PREPARING"],
+    PREPARING: ["READY"],
+  };
+  return [...(next[status] || []), ...(["DELIVERED", "CANCELLED"].includes(status) ? [] : ["CANCELLED"])];
+}
+
 function CustomerPortal() {
+  const { user, api } = useAuth();
+  const navigate = useNavigate();
   const [restaurants, setRestaurants] = useState([]);
   const [selectedRest, setSelectedRest] = useState(null);
   const [menu, setMenu] = useState([]);
-  const [vegOnly, setVegOnly] = useState(false);
-  const [query, setQuery] = useState("");
+  const [addresses, setAddresses] = useState([]);
+  const [selectedAddressId, setSelectedAddressId] = useState("");
   const [cart, setCart] = useState([]);
-  const [coupon, setCoupon] = useState("MITAOE20");
-  const [instructions, setInstructions] = useState("Leave at MITAOE Main Gate security desk");
-  const [activeOrder, setActiveOrder] = useState(null);
-  const [paymentError, setPaymentError] = useState("");
-  const [rating, setRating] = useState({ rest: 5, driver: 5, comment: "Hot and fresh delivery!" });
-  const [reviewSubmitted, setReviewSubmitted] = useState(false);
+  const [vegOnly, setVegOnly] = useState(false);
+  const [search, setSearch] = useState("");
+  const [coupon, setCoupon] = useState("");
+  const [quote, setQuote] = useState(null);
+  const [instructions, setInstructions] = useState("");
+  const [addressFormOpen, setAddressFormOpen] = useState(false);
+  const [addressForm, setAddressForm] = useState({ label: "Home", fullAddress: "", pincode: "" });
+  const [loading, setLoading] = useState(true);
+  const [menuLoading, setMenuLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    fetch("/api/restaurants")
-      .then((r) => r.json())
-      .then((data) => {
-        setRestaurants(data);
-        if (data.length > 0) loadRestaurantMenu(data[0]);
-      })
-      .catch(() => {});
-  }, []);
-
-  const loadRestaurantMenu = async (rest) => {
-    setSelectedRest(rest);
-    const res = await fetch(`/api/menus/${rest.restId}`);
-    const items = await res.json();
-    setMenu(items);
-  };
-
-  const addToCart = (item) => {
-    setCart((prev) => {
-      const found = prev.find((p) => p.itemId === item.id);
-      if (found) {
-        return prev.map((p) => (p.itemId === item.id ? { ...p, qty: p.qty + 1 } : p));
-      }
-      return [...prev, { itemId: item.id, itemName: item.name, price: Number(item.price), qty: 1 }];
+    let active = true;
+    setLoading(true);
+    Promise.all([
+      api("/api/restaurants"),
+      api(`/api/addresses/${user.userId}`),
+    ]).then(([restaurantData, addressData]) => {
+      if (!active) return;
+      setRestaurants(restaurantData);
+      setSelectedRest(restaurantData[0] || null);
+      setAddresses(addressData);
+      setSelectedAddressId(addressData[0]?.addrId || "");
+    }).catch((requestError) => {
+      if (active) setError(requestError.message);
+    }).finally(() => {
+      if (active) setLoading(false);
     });
-  };
+    return () => { active = false; };
+  }, [api, user.userId]);
 
-  const updateQty = (itemId, delta) => {
-    setCart((prev) =>
-      prev
-        .map((p) => (p.itemId === itemId ? { ...p, qty: p.qty + delta } : p))
-        .filter((p) => p.qty > 0)
-    );
-  };
-
-  const subtotal = cart.reduce((acc, i) => acc + i.price * i.qty, 0);
-  const packaging = +(subtotal * 0.04).toFixed(2);
-  const deliveryFee = subtotal > 0 ? 26.0 : 0;
-  const platformFee = subtotal > 0 ? 6.0 : 0;
-  const gst = +(subtotal * 0.05).toFixed(2);
-  const discount = coupon.toUpperCase() === "MITAOE20" ? Math.min(100, +(subtotal * 0.2).toFixed(2)) : 0;
-  const grandTotal = Math.max(0, +(subtotal + packaging + deliveryFee + platformFee + gst - discount).toFixed(2));
-
-  const handleCheckoutAndPay = async (simulateUpiTimeout = false) => {
-    setPaymentError("");
-    const idempotencyKey = `idem-${DEMO_USERS.CUSTOMER.id}-${Date.now()}`;
-
-    const orderRes = await fetch("/api/orders", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Idempotency-Key": idempotencyKey,
-      },
-      body: JSON.stringify({
-        custId: DEMO_USERS.CUSTOMER.id,
-        restId: selectedRest.restId,
-        addrId: DEMO_USERS.CUSTOMER.addrId,
-        couponCode: coupon,
-        deliveryInstructions: instructions,
-        items: cart,
-      }),
-    });
-    const order = await orderRes.json();
-
-    const payRes = await fetch("/api/payments/confirm", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        orderId: order.orderId,
-        gateway: "RAZORPAY",
-        method: "UPI",
-        amount: order.totalAmt,
-        simulateFailure: simulateUpiTimeout,
-      }),
-    });
-
-    if (!payRes.ok) {
-      const err = await payRes.json();
-      setPaymentError(err.userMessage || "UPI timed out — retry or pay via Card");
+  useEffect(() => {
+    if (!selectedRest) {
+      setMenu([]);
       return;
     }
+    let active = true;
+    setMenuLoading(true);
+    api(`/api/menus/${selectedRest.restId}`)
+      .then((items) => { if (active) setMenu(items); })
+      .catch((requestError) => { if (active) setError(requestError.message); })
+      .finally(() => { if (active) setMenuLoading(false); });
+    return () => { active = false; };
+  }, [api, selectedRest?.restId]);
 
-    setActiveOrder({ ...order, status: "PAID" });
-    setCart([]);
+  const addToCart = (item) => {
+    setQuote(null);
+    setCart((previous) => {
+      const existing = previous.find((entry) => entry.itemId === item.id);
+      if (existing) {
+        return previous.map((entry) => entry.itemId === item.id ? { ...entry, qty: entry.qty + 1 } : entry);
+      }
+      return [...previous, { itemId: item.id, itemName: item.name, price: Number(item.price), qty: 1 }];
+    });
   };
 
-  const handleCancelOrder = async () => {
-    if (!activeOrder) return;
-    const res = await fetch(`/api/orders/${activeOrder.orderId}/cancel`, { method: "POST" });
-    if (res.ok) {
-      const updated = await res.json();
-      setActiveOrder(updated);
+  const updateQty = (itemId, change) => {
+    setQuote(null);
+    setCart((previous) => previous
+      .map((entry) => entry.itemId === itemId ? { ...entry, qty: entry.qty + change } : entry)
+      .filter((entry) => entry.qty > 0));
+  };
+
+  const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const packaging = Number(quote?.packagingFee ?? (subtotal * 0.04));
+  const delivery = Number(quote?.deliveryFee ?? (subtotal ? 26 : 0));
+  const platform = Number(quote?.platformFee ?? (subtotal ? 6 : 0));
+  const tax = Number(quote?.taxAmount ?? (subtotal * 0.05));
+  const discount = Number(quote?.discountAmount || 0);
+  const total = Number(quote?.totalAmount ?? Math.max(0, subtotal + packaging + delivery + platform + tax));
+  const visibleMenu = menu.filter((item) => item.inStock !== false
+    && (!vegOnly || item.isVeg)
+    && `${item.name} ${item.description || ""} ${item.category || ""}`.toLowerCase().includes(search.toLowerCase()));
+
+  const applyCoupon = async () => {
+    if (!subtotal) {
+      setError("Add items to your cart before applying a promo code.");
+      return;
+    }
+    try {
+      setError("");
+      setNotice("");
+      const pricing = await api("/api/coupons/preview", {
+        method: "POST",
+        body: JSON.stringify({ itemSubtotal: subtotal, distanceKm: 3.2, couponCode: coupon.trim() || null }),
+      });
+      setQuote(pricing);
+      setNotice(Number(pricing.discountAmount) > 0 ? "Promo code applied." : "No discount was applied. Check the code or continue without one.");
+    } catch (requestError) {
+      setError(requestError.message);
     }
   };
 
-  const submitReview = async () => {
-    await fetch("/api/reviews", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        orderId: activeOrder.orderId,
-        custId: DEMO_USERS.CUSTOMER.id,
-        restId: activeOrder.restId,
-        restRating: rating.rest,
-        driverRating: rating.driver,
-        comment: rating.comment,
-      }),
-    });
-    setReviewSubmitted(true);
+  const addAddress = async (event) => {
+    event.preventDefault();
+    try {
+      setError("");
+      const created = await api("/api/addresses", {
+        method: "POST",
+        body: JSON.stringify({
+          ...addressForm,
+          userId: user.userId,
+          lat: 18.6761,
+          lng: 73.8921,
+        }),
+      });
+      setAddresses((previous) => [...previous, created]);
+      setSelectedAddressId(created.addrId);
+      setAddressForm({ label: "Home", fullAddress: "", pincode: "" });
+      setAddressFormOpen(false);
+    } catch (requestError) {
+      setError(requestError.message);
+    }
   };
 
-  const filteredMenu = menu.filter((m) => {
-    if (vegOnly && !m.isVeg) return false;
-    if (query && !m.name.toLowerCase().includes(query.toLowerCase())) return false;
-    return true;
-  });
+  const placeOrder = async () => {
+    if (!selectedRest || !selectedAddressId || !cart.length) {
+      setError("Choose a restaurant, delivery address, and at least one item.");
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    setNotice("");
+    try {
+      const order = await api("/api/orders", {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({
+          custId: user.userId,
+          restId: selectedRest.restId,
+          addrId: selectedAddressId,
+          couponCode: coupon.trim() || null,
+          deliveryInstructions: instructions,
+          items: cart,
+        }),
+      });
+      await api("/api/payments/confirm", {
+        method: "POST",
+        body: JSON.stringify({
+          orderId: order.orderId,
+          gateway: "RAZORPAY",
+          method: "UPI",
+          amount: order.totalAmt,
+        }),
+      });
+      setCart([]);
+      setQuote(null);
+      setNotice(`Order placed and demo payment approved. Order ${order.orderId.slice(0, 8)} is now being processed.`);
+      navigate("/orders");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) return <p className="rounded-2xl bg-white p-6 text-slate-600">Loading restaurants and delivery addresses…</p>;
 
   return (
     <div className="space-y-6">
-      <section aria-label="Restaurant Discovery" className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-        <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between">
-          <div className="flex-1">
-            <label htmlFor="dish-search" className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-              Search Restaurants or Dishes (&lt;200ms Elasticsearch)
-            </label>
-            <div className="relative">
-              <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-3.5" aria-hidden="true" />
-              <input
-                id="dish-search"
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search Pithla Bhakri, Kolhapuri Chicken, Sourdough Pizza..."
-                className="w-full min-h-[48px] pl-11 pr-4 rounded-xl border border-slate-300 text-slate-900"
-              />
-            </div>
+      {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+      {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold">Find your next meal</h2>
+            <p className="text-sm text-slate-600">Restaurants and menus are loaded from the live catalog.</p>
           </div>
-
-          <div className="flex items-end gap-3">
-            <button
-              type="button"
-              onClick={() => setVegOnly(!vegOnly)}
-              aria-pressed={vegOnly}
-              className={`min-h-[48px] px-4 rounded-xl border font-semibold inline-flex items-center gap-2 ${
-                vegOnly ? "bg-emerald-50 border-emerald-700 text-emerald-900" : "bg-white border-slate-300 text-slate-800"
-              }`}
-            >
-              <VegIndicator isVeg={true} />
-              <span>Pure Veg Filter</span>
-            </button>
-          </div>
+          <label className="flex items-center gap-2 rounded-lg border border-slate-300 px-3">
+            <Search className="h-4 w-4 text-slate-500" />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} className="min-h-10 outline-none" placeholder="Search menu" />
+          </label>
         </div>
-
-        <div className="mt-4 flex flex-wrap gap-3">
-          {restaurants.map((r) => (
-            <button
-              key={r.restId}
-              type="button"
-              onClick={() => loadRestaurantMenu(r)}
-              className={`min-h-[48px] px-4 py-2 rounded-xl border text-left transition ${
-                selectedRest?.restId === r.restId
-                  ? "border-orange-600 bg-orange-50 text-orange-950"
-                  : "border-slate-200 hover:border-slate-400"
-              }`}
-            >
-              <div className="font-bold text-sm">{r.name}</div>
-              <div className="text-xs text-slate-600 flex items-center gap-2">
-                <span>{r.cuisine}</span>
-                <span>•</span>
-                <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">
-                  <Star className="w-3.5 h-3.5 fill-current" /> {r.avgRating}
+        {restaurants.length === 0 ? (
+          <p className="text-slate-500">There are no verified, open restaurants yet.</p>
+        ) : (
+          <div className="flex flex-wrap gap-3">
+            {restaurants.map((restaurant) => (
+              <button key={restaurant.restId} onClick={() => { setSelectedRest(restaurant); setCart([]); setQuote(null); }}
+                className={`min-h-16 rounded-xl border px-4 py-2 text-left ${selectedRest?.restId === restaurant.restId ? "border-orange-600 bg-orange-50" : "border-slate-200 hover:border-slate-400"}`}>
+                <span className="block font-bold">{restaurant.name}</span>
+                <span className="flex items-center gap-1 text-xs text-slate-600">
+                  <Star className="h-3 w-3 fill-current" /> {restaurant.avgRating} · {restaurant.prepTimeMins} min · {restaurant.cuisine}
                 </span>
-                <span>• {r.prepTimeMins} mins</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section aria-label="Restaurant Menu" className="lg:col-span-2 space-y-4">
-          <h2 className="text-xl font-bold text-slate-900">
-            {selectedRest ? `${selectedRest.name} — Menu` : "Loading Menu..."}
-          </h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredMenu.map((item) => (
-              <article
-                key={item.id}
-                className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col justify-between"
-              >
-                <div>
-                  <img
-                    src={item.imageUrl}
-                    alt={`${item.name} — ${item.description}`}
-                    className="w-full h-40 object-cover"
-                  />
-                  <div className="p-4">
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <VegIndicator isVeg={item.isVeg} />
-                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                        {item.category}
-                      </span>
-                    </div>
-                    <h3 className="font-bold text-base text-slate-900">{item.name}</h3>
-                    <p className="text-sm text-slate-600 mt-1 line-clamp-2">{item.description}</p>
-                  </div>
-                </div>
-
-                <div className="px-4 pb-4 pt-2 flex items-center justify-between border-t border-slate-100">
-                  <span className="font-extrabold text-lg text-slate-900">₹{Number(item.price).toFixed(2)}</span>
-                  <button
-                    type="button"
-                    disabled={!item.inStock}
-                    onClick={() => addToCart(item)}
-                    className="min-h-[48px] min-w-[110px] px-4 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:bg-slate-300 text-white font-bold text-sm"
-                  >
-                    {item.inStock ? "+ Add" : "Out of Stock"}
-                  </button>
-                </div>
-              </article>
+              </button>
             ))}
           </div>
-        </section>
+        )}
+        <button onClick={() => setVegOnly((value) => !value)} className={`mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 font-semibold ${vegOnly ? "border-emerald-700 bg-emerald-50 text-emerald-900" : "border-slate-300"}`}>
+          <VegIndicator isVeg />
+          {vegOnly ? "Showing vegetarian only" : "Pure veg filter"}
+        </button>
+      </section>
 
-        <aside aria-label="Cart and Live Tracking" className="space-y-6">
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-            <h2 className="text-lg font-bold flex items-center gap-2">
-              <ShoppingBag className="w-5 h-5 text-orange-600" />
-              <span>Itemized Transparent Checkout</span>
-            </h2>
-
-            {cart.length === 0 ? (
-              <p className="text-sm text-slate-500">Your cart is empty. Add items from the menu to inspect the transparent bill breakdown.</p>
-            ) : (
-              <>
-                <ul className="divide-y divide-slate-100">
-                  {cart.map((c) => (
-                    <li key={c.itemId} className="py-2.5 flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-semibold text-sm">{c.itemName}</div>
-                        <div className="text-xs text-slate-500">₹{c.price} × {c.qty}</div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          aria-label={`Decrease quantity of ${c.itemName}`}
-                          onClick={() => updateQty(c.itemId, -1)}
-                          className="min-h-[48px] min-w-[48px] rounded-xl border border-slate-300 font-bold"
-                        >
-                          -
-                        </button>
-                        <span className="font-bold w-6 text-center">{c.qty}</span>
-                        <button
-                          type="button"
-                          aria-label={`Increase quantity of ${c.itemName}`}
-                          onClick={() => updateQty(c.itemId, 1)}
-                          className="min-h-[48px] min-w-[48px] rounded-xl border border-slate-300 font-bold"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-
-                <div>
-                  <label htmlFor="coupon-input" className="block text-xs font-bold text-slate-700 mb-1">
-                    Promo Code (Try MITAOE20)
-                  </label>
-                  <input
-                    id="coupon-input"
-                    type="text"
-                    value={coupon}
-                    onChange={(e) => setCoupon(e.target.value)}
-                    className="w-full min-h-[48px] px-3 rounded-xl border border-slate-300 text-sm uppercase"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="notes-input" className="block text-xs font-bold text-slate-700 mb-1">
-                    Cooking / Drop-off Instructions (Shneiderman Rule #7)
-                  </label>
-                  <input
-                    id="notes-input"
-                    type="text"
-                    value={instructions}
-                    onChange={(e) => setInstructions(e.target.value)}
-                    className="w-full min-h-[48px] px-3 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-
-                <dl className="bg-slate-50 p-3.5 rounded-xl text-sm space-y-1.5 border border-slate-200">
-                  <div className="flex justify-between"><dt>Item Subtotal</dt><dd className="font-semibold">₹{subtotal.toFixed(2)}</dd></div>
-                  <div className="flex justify-between text-slate-600"><dt>Restaurant Packaging (4%)</dt><dd>₹{packaging.toFixed(2)}</dd></div>
-                  <div className="flex justify-between text-slate-600"><dt>Delivery Partner Fee (3.2 km)</dt><dd>₹{deliveryFee.toFixed(2)}</dd></div>
-                  <div className="flex justify-between text-slate-600"><dt>Platform Fee</dt><dd>₹{platformFee.toFixed(2)}</dd></div>
-                  <div className="flex justify-between text-slate-600"><dt>GST (5%)</dt><dd>₹{gst.toFixed(2)}</dd></div>
-                  {discount > 0 && (
-                    <div className="flex justify-between text-emerald-700 font-semibold"><dt>Coupon ({coupon.toUpperCase()})</dt><dd>-₹{discount.toFixed(2)}</dd></div>
-                  )}
-                  <div className="flex justify-between text-base font-extrabold pt-2 border-t border-slate-300">
-                    <dt>To Pay</dt>
-                    <dd>₹{grandTotal.toFixed(2)}</dd>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <section className="space-y-4 lg:col-span-2">
+          <h2 className="text-xl font-bold">{selectedRest?.name || "Menu"}</h2>
+          {menuLoading ? <p className="text-slate-600">Loading menu…</p> : visibleMenu.length === 0 ? (
+            <p className="rounded-xl bg-white p-5 text-slate-500">No available items match your search.</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {visibleMenu.map((item) => (
+                <article key={item.id} className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  {item.imageUrl && <img src={item.imageUrl} alt="" className="h-40 w-full object-cover" loading="lazy" />}
+                  <div className="p-4">
+                    <div className="mb-2 flex items-center gap-2"><VegIndicator isVeg={item.isVeg} /><span className="rounded-full bg-slate-100 px-2 py-1 text-xs">{item.category || "Menu"}</span></div>
+                    <h3 className="font-bold">{item.name}</h3>
+                    <p className="mt-1 text-sm text-slate-600">{item.description}</p>
                   </div>
-                </dl>
-
-                {paymentError && (
-                  <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm flex items-start gap-2">
-                    <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold">{paymentError}</p>
-                      <button
-                        type="button"
-                        onClick={() => handleCheckoutAndPay(false)}
-                        className="mt-2 min-h-[48px] px-3 rounded-lg bg-red-700 text-white font-semibold text-xs"
-                      >
-                        Pay via Card Instead
-                      </button>
-                    </div>
+                  <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3">
+                    <span className="text-lg font-extrabold">{money(item.price)}</span>
+                    <button onClick={() => addToCart(item)} className="min-h-11 rounded-xl bg-orange-600 px-4 font-bold text-white hover:bg-orange-700">Add to cart</button>
                   </div>
-                )}
-
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => handleCheckoutAndPay(false)}
-                    className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
-                  >
-                    Proceed to Pay ₹{grandTotal.toFixed(2)} (Razorpay UPI)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCheckoutAndPay(true)}
-                    className="w-full min-h-[48px] rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50"
-                  >
-                    Simulate UPI Timeout Recovery (WCAG Demo)
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-
-          {activeOrder && (
-            <div aria-live="polite" className="bg-white p-5 rounded-2xl border-2 border-emerald-600 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold text-sm">
-                  <CheckCircle2 className="w-5 h-5" /> Order #{activeOrder.orderId.slice(0, 8)}
-                </span>
-                <span className="px-2.5 py-1 rounded-full bg-orange-100 text-orange-900 font-bold text-xs">
-                  {activeOrder.status}
-                </span>
-              </div>
-
-              <div className="space-y-1.5">
-                {ORDER_STEPS.map((step) => {
-                  const done = ORDER_STEPS.indexOf(step) <= ORDER_STEPS.indexOf(activeOrder.status);
-                  return (
-                    <div key={step} className={`text-xs flex items-center gap-2 ${done ? "font-bold text-slate-900" : "text-slate-400"}`}>
-                      <span className={`w-2.5 h-2.5 rounded-full ${done ? "bg-emerald-600" : "bg-slate-300"}`} />
-                      <span>{step}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {activeOrder.status !== "CANCELLED" && activeOrder.status !== "DELIVERED" && (
-                <button
-                  type="button"
-                  onClick={handleCancelOrder}
-                  className="w-full min-h-[48px] rounded-xl border border-red-300 text-red-700 font-semibold text-sm inline-flex items-center justify-center gap-2"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Cancel Order (60s Grace Window)</span>
-                </button>
-              )}
-
-              {activeOrder.status === "DELIVERED" && !reviewSubmitted && (
-                <div className="pt-3 border-t border-slate-200 space-y-2">
-                  <h3 className="font-bold text-sm">Rate Your Meal &amp; Rider</h3>
-                  <button
-                    type="button"
-                    onClick={submitReview}
-                    className="w-full min-h-[48px] rounded-xl bg-orange-600 text-white font-bold text-sm"
-                  >
-                    Submit 5★ Rating
-                  </button>
-                </div>
-              )}
+                </article>
+              ))}
             </div>
           )}
+        </section>
+
+        <aside className="space-y-4">
+          <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="flex items-center gap-2 text-lg font-bold"><ShoppingBag className="h-5 w-5 text-orange-600" /> Cart and checkout</h2>
+            {cart.length === 0 ? <p className="text-sm text-slate-500">Your cart is empty.</p> : (
+              <ul className="divide-y divide-slate-100">
+                {cart.map((item) => (
+                  <li key={item.itemId} className="flex items-center justify-between gap-2 py-2">
+                    <div><p className="text-sm font-semibold">{item.itemName}</p><p className="text-xs text-slate-500">{money(item.price)} each</p></div>
+                    <div className="flex items-center gap-2">
+                      <button aria-label={`Remove one ${item.itemName}`} onClick={() => updateQty(item.itemId, -1)} className="h-8 w-8 rounded border">−</button>
+                      <span>{item.qty}</span>
+                      <button aria-label={`Add one ${item.itemName}`} onClick={() => updateQty(item.itemId, 1)} className="h-8 w-8 rounded border">+</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <label className="block text-sm font-semibold">Delivery address
+              <select value={selectedAddressId} onChange={(event) => setSelectedAddressId(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3 font-normal">
+                {addresses.map((address) => <option key={address.addrId} value={address.addrId}>{address.label}: {address.fullAddress}</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={() => setAddressFormOpen((value) => !value)} className="text-sm font-semibold text-orange-700">{addressFormOpen ? "Close address form" : "Add a delivery address"}</button>
+            {addressFormOpen && (
+              <form onSubmit={addAddress} className="space-y-2 rounded-lg bg-slate-50 p-3">
+                <input required value={addressForm.label} onChange={(event) => setAddressForm({ ...addressForm, label: event.target.value })} placeholder="Label (Home, Work)" className="min-h-10 w-full rounded border px-3" />
+                <input required value={addressForm.fullAddress} onChange={(event) => setAddressForm({ ...addressForm, fullAddress: event.target.value })} placeholder="Street address" className="min-h-10 w-full rounded border px-3" />
+                <input required value={addressForm.pincode} onChange={(event) => setAddressForm({ ...addressForm, pincode: event.target.value })} placeholder="Pincode" className="min-h-10 w-full rounded border px-3" />
+                <button className="min-h-10 rounded-lg bg-slate-900 px-4 text-white">Save address</button>
+              </form>
+            )}
+            <input value={coupon} onChange={(event) => { setCoupon(event.target.value); setQuote(null); }} placeholder="Promo code (MITAOE20, FIRST50, ALANDI10, PUNE25)" className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+            <button onClick={applyCoupon} disabled={!subtotal} className="min-h-10 rounded-lg border border-orange-600 px-3 text-sm font-semibold text-orange-700 disabled:opacity-50">Apply promo</button>
+            <textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Delivery instructions" className="min-h-20 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <dl className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+              <div className="flex justify-between"><dt>Subtotal</dt><dd>{money(subtotal)}</dd></div>
+              <div className="flex justify-between text-slate-600"><dt>Packaging</dt><dd>{money(packaging)}</dd></div>
+              <div className="flex justify-between text-slate-600"><dt>Delivery</dt><dd>{money(delivery)}</dd></div>
+              <div className="flex justify-between text-slate-600"><dt>Platform fee</dt><dd>{money(platform)}</dd></div>
+              <div className="flex justify-between text-slate-600"><dt>GST</dt><dd>{money(tax)}</dd></div>
+              {discount > 0 && <div className="flex justify-between font-semibold text-emerald-700"><dt>Discount</dt><dd>−{money(discount)}</dd></div>}
+              <div className="flex justify-between border-t border-slate-300 pt-2 font-bold"><dt>Total</dt><dd>{money(total)}</dd></div>
+            </dl>
+            <p className="text-xs text-slate-500">Demo checkout uses a simulated UPI payment. Do not enter real payment details.</p>
+            <button onClick={placeOrder} disabled={!cart.length || !selectedAddressId || submitting} className="min-h-12 w-full rounded-lg bg-emerald-700 font-bold text-white hover:bg-emerald-800 disabled:bg-slate-300">
+              {submitting ? "Placing order…" : `Place order · ${money(total)}`}
+            </button>
+          </section>
         </aside>
       </div>
+    </div>
+  );
+}
 
-      {cart.length > 0 && (
-        <div className="fixed bottom-0 inset-x-0 bg-slate-900 text-white p-3 shadow-2xl z-30">
-          <div className="max-w-7xl mx-auto flex items-center justify-between">
-            <div className="font-bold text-sm">
-              {cart.reduce((s, i) => s + i.qty, 0)} items • ₹{grandTotal.toFixed(2)} (incl. taxes &amp; fees)
-            </div>
-            <button
-              type="button"
-              onClick={() => handleCheckoutAndPay(false)}
-              className="min-h-[48px] px-6 rounded-xl bg-orange-600 hover:bg-orange-700 font-bold text-sm"
-            >
-              One-Tap Place Order
-            </button>
-          </div>
+function CustomerOrders() {
+  const { user, api } = useAuth();
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      setOrders(await api(`/api/orders?custId=${user.userId}`));
+      setError("");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [api, user.userId]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const cancelOrder = async (orderId) => {
+    try {
+      await api(`/api/orders/${orderId}/cancel`, { method: "POST" });
+      setNotice("Order cancelled.");
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex items-center justify-between gap-3">
+        <div><h2 className="text-xl font-bold">Your orders</h2><p className="text-sm text-slate-600">Track current and previous orders.</p></div>
+        <button onClick={refresh} className="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3"><RefreshCw className="h-4 w-4" /> Refresh</button>
+      </div>
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {loading ? <p>Loading orders…</p> : orders.length === 0 ? <p className="rounded-lg bg-slate-50 p-4 text-slate-600">No orders yet. Browse restaurants to place your first order.</p> : (
+        <div className="space-y-3">
+          {orders.map((order) => (
+            <article key={order.orderId} className="rounded-xl border border-slate-200 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><p className="font-bold">Order #{order.orderId.slice(0, 8)}</p><p className="text-xs text-slate-500">{formatDate(order.createdAt)}</p></div>
+                <StatusBadge status={order.status} />
+              </div>
+              <ul className="my-3 list-inside list-disc text-sm text-slate-700">
+                {(order.items || []).map((item) => <li key={item.orderItemId}>{item.qty} × {item.itemName} — {money(item.priceSnapshot)}</li>)}
+              </ul>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                <span className="font-bold">Total {money(order.totalAmt)}</span>
+                {order.status === "PLACED" && (
+                  <button onClick={() => cancelOrder(order.orderId)} className="min-h-10 rounded-lg border border-red-300 px-3 text-sm font-semibold text-red-700">Cancel order</button>
+                )}
+              </div>
+            </article>
+          ))}
         </div>
+      )}
+    </section>
+  );
+}
+
+function RestaurantPortal() {
+  const { user, api } = useAuth();
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const restaurants = await api("/api/restaurants");
+      const ownedRestaurants = restaurants.filter((restaurant) => restaurant.ownerId === user.userId);
+      const restaurantOrders = await Promise.all(ownedRestaurants.map((restaurant) => api(`/api/orders?restId=${restaurant.restId}`)));
+      setOrders(restaurantOrders.flat().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+      setError("");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [api, user.userId]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const updateStatus = async (orderId, status) => {
+    try {
+      await api(`/api/orders/${orderId}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Kitchen orders</h2><p className="text-sm text-slate-600">Accept orders and update preparation status.</p></div>
+        <button onClick={refresh} className="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3"><RefreshCw className="h-4 w-4" /> Refresh</button>
+      </div>
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {loading ? <p>Loading kitchen queue…</p> : orders.length === 0 ? <p className="rounded-lg bg-slate-50 p-4 text-slate-600">No orders for your restaurants right now.</p> : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {orders.map((order) => (
+            <article key={order.orderId} className="rounded-xl border border-slate-200 p-4">
+              <div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">Order #{order.orderId.slice(0, 8)}</h3><p className="text-xs text-slate-500">{formatDate(order.createdAt)}</p></div><StatusBadge status={order.status} /></div>
+              <p className="mt-2 text-sm">Customer {order.custId}</p>
+              <ul className="my-3 list-inside list-disc text-sm">{(order.items || []).map((item) => <li key={item.orderItemId}>{item.qty} × {item.itemName}</li>)}</ul>
+              <div className="flex items-center justify-between border-t pt-3"><strong>{money(order.totalAmt)}</strong>
+                <div className="flex gap-2">
+                  {nextOrderStatuses(order.status).map((status) => <button key={status} onClick={() => updateStatus(order.orderId, status)} className={`min-h-9 rounded-lg px-3 text-xs font-bold ${status === "CANCELLED" ? "border border-red-300 text-red-700" : "bg-orange-600 text-white"}`}>{status === "CANCELLED" ? "Reject" : status}</button>)}
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RestaurantMenu() {
+  const { user, api } = useAuth();
+  const [restaurants, setRestaurants] = useState([]);
+  const [selectedRest, setSelectedRest] = useState("");
+  const [items, setItems] = useState([]);
+  const [form, setForm] = useState({ name: "", description: "", category: "Main Course", price: "", isVeg: true });
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const loadRestaurants = useCallback(async () => {
+    try {
+      const data = await api("/api/restaurants");
+      setRestaurants(data);
+      setSelectedRest((current) => current || data[0]?.restId || "");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  const loadMenu = useCallback(async () => {
+    if (!selectedRest) return;
+    try {
+      setItems(await api(`/api/menus/${selectedRest}`));
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }, [api, selectedRest]);
+
+  useEffect(() => { loadRestaurants(); }, [loadRestaurants]);
+  useEffect(() => { loadMenu(); }, [loadMenu]);
+
+  const addItem = async (event) => {
+    event.preventDefault();
+    try {
+      setError("");
+      await api("/api/menus", {
+        method: "POST",
+        body: JSON.stringify({ ...form, price: Number(form.price), restId: selectedRest, inStock: true }),
+      });
+      setForm({ name: "", description: "", category: "Main Course", price: "", isVeg: true });
+      await loadMenu();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  const setStock = async (item, inStock) => {
+    try {
+      await api(`/api/menus/${item.id}/stock`, { method: "PATCH", body: JSON.stringify({ inStock }) });
+      await loadMenu();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  if (loading) return <p className="rounded-xl bg-white p-5">Loading restaurants…</p>;
+
+  return (
+    <div className="space-y-5">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-bold">Menu management</h2><p className="text-sm text-slate-600">Add items and mark sold-out dishes unavailable.</p></div>
+          <select value={selectedRest} onChange={(event) => setSelectedRest(event.target.value)} className="min-h-11 rounded-lg border px-3">
+            {restaurants.map((restaurant) => <option key={restaurant.restId} value={restaurant.restId}>{restaurant.name}</option>)}
+          </select>
+        </div>
+      </section>
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {!restaurants.length ? <p className="rounded-xl bg-white p-5">No restaurant is assigned to this account.</p> : (
+        <>
+          <form onSubmit={addItem} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-2">
+            <h3 className="font-bold md:col-span-2">Add a menu item</h3>
+            <input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Item name" className="min-h-11 rounded-lg border px-3" />
+            <input required type="number" min="1" step="0.01" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} placeholder="Price (₹)" className="min-h-11 rounded-lg border px-3" />
+            <input value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} placeholder="Category" className="min-h-11 rounded-lg border px-3" />
+            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={form.isVeg} onChange={(event) => setForm({ ...form, isVeg: event.target.checked })} /> Vegetarian</label>
+            <textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Description" className="min-h-20 rounded-lg border px-3 py-2 md:col-span-2" />
+            <button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-orange-600 px-4 font-bold text-white md:col-span-2"><Plus className="h-4 w-4" /> Add menu item</button>
+          </form>
+          <section className="space-y-3">
+            {items.length === 0 ? <p className="rounded-xl bg-white p-5">No menu items yet.</p> : items.map((item) => (
+              <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+                <div className="flex items-center gap-3"><VegIndicator isVeg={item.isVeg} /><div><p className="font-bold">{item.name}</p><p className="text-sm text-slate-600">{item.category} · {money(item.price)}</p></div></div>
+                <button onClick={() => setStock(item, item.inStock === false)} className={`min-h-10 rounded-lg px-3 text-sm font-semibold ${item.inStock === false ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
+                  {item.inStock === false ? "Mark available" : "Mark sold out"}
+                </button>
+              </article>
+            ))}
+          </section>
+        </>
       )}
     </div>
   );
 }
 
-/* ==================== 2. RESTAURANT PORTAL (/restaurant) ==================== */
-function RestaurantPortal() {
-  const [orders, setOrders] = useState([]);
-
-  const fetchOrders = () => {
-    fetch(`/api/orders?restId=${DEMO_USERS.RESTAURANT.restId}`)
-      .then((r) => r.json())
-      .then(setOrders)
-      .catch(() => {});
-  };
-
-  useEffect(() => {
-    fetchOrders();
-    const timer = setInterval(fetchOrders, 4000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const updateState = async (orderId, status) => {
-    await fetch(`/api/orders/${orderId}/status`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    fetchOrders();
-  };
-
-  return (
-    <section aria-label="Restaurant Operations Console" className="space-y-4">
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-bold">{DEMO_USERS.RESTAURANT.name} — Kitchen Display</h2>
-          <p className="text-sm text-slate-600">High-contrast one-tap order state transitions (Slide 8 Step 05)</p>
-        </div>
-        <button type="button" onClick={fetchOrders} className="min-h-[48px] px-4 rounded-xl bg-slate-900 text-white font-semibold text-sm">
-          Refresh Queue
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {orders.map((o) => (
-          <div key={o.orderId} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-bold">Order #{o.orderId.slice(0, 8)}</span>
-              <span className="px-3 py-1 rounded-full bg-orange-100 text-orange-950 font-bold text-xs">{o.status}</span>
-            </div>
-            <ul className="text-sm text-slate-700 space-y-1">
-              {o.items?.map((it) => (
-                <li key={it.orderItemId}>• {it.qty} × {it.itemName} (₹{it.priceSnapshot})</li>
-              ))}
-            </ul>
-            <div className="flex flex-wrap gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => updateState(o.orderId, "ACCEPTED")}
-                className="min-h-[48px] px-4 rounded-xl bg-blue-700 text-white font-bold text-sm"
-              >
-                1. Accept Order
-              </button>
-              <button
-                type="button"
-                onClick={() => updateState(o.orderId, "PREPARING")}
-                className="min-h-[48px] px-4 rounded-xl bg-amber-600 text-white font-bold text-sm"
-              >
-                2. Mark Preparing
-              </button>
-              <button
-                type="button"
-                onClick={() => updateState(o.orderId, "READY")}
-                className="min-h-[48px] px-4 rounded-xl bg-emerald-700 text-white font-bold text-sm"
-              >
-                3. Ready for Pickup
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-/* ==================== 3. DELIVERY PARTNER APP (/rider) ==================== */
 function DeliveryPartnerPortal() {
-  const [jobs, setJobs] = useState([]);
-  const [claimedOrderId, setClaimedOrderId] = useState("");
-  const [statusMsg, setStatusMsg] = useState("");
+  const { user, api } = useAuth();
+  const [deliveries, setDeliveries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const loadJobs = () => {
-    fetch("/api/deliveries/available")
-      .then((r) => r.json())
-      .then(setJobs)
-      .catch(() => {});
-  };
-
-  useEffect(() => {
-    loadJobs();
-  }, []);
-
-  const claimJob = async (orderId) => {
-    const res = await fetch(`/api/deliveries/${orderId}/claim`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ partnerId: DEMO_USERS.RIDER.id }),
-    });
-    if (res.ok) {
-      setClaimedOrderId(orderId);
-      setStatusMsg("Redis SETNX lock acquired! Delivery assigned exclusively to you.");
-      loadJobs();
-    } else {
-      const err = await res.json();
-      setStatusMsg(err.error);
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      setDeliveries(await api("/api/deliveries/available"));
+      setError("");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
     }
-  };
+  }, [api]);
 
-  const sendGpsPing = async () => {
-    if (!claimedOrderId) return;
-    const res = await fetch("/api/deliveries/gps", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        orderId: claimedOrderId,
-        partnerId: DEMO_USERS.RIDER.id,
-        lat: 18.6765,
-        lng: 73.8929,
-      }),
-    });
-    if (res.ok) {
-      const d = await res.json();
-      setStatusMsg(`Live GPS streamed (<300ms). Updated Customer ETA: ${d.etaMins} mins`);
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const claim = async (orderId) => {
+    try {
+      await api(`/api/deliveries/${orderId}/claim`, { method: "POST", body: JSON.stringify({ partnerId: user.userId }) });
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message);
     }
-  };
-
-  const markDelivered = async () => {
-    if (!claimedOrderId) return;
-    await fetch(`/api/deliveries/${claimedOrderId}/complete`, { method: "POST" });
-    setStatusMsg("Order marked DELIVERED! Kafka event broadcast to Customer & Notification Service.");
   };
 
   return (
-    <section aria-label="Delivery Partner Map-First App" className="space-y-4">
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-bold">{DEMO_USERS.RIDER.name}</h2>
-          <p className="text-sm text-slate-600">Glanceable ≥48×48dp controls + Redis SETNX race-free order claiming</p>
-        </div>
-        <button type="button" onClick={loadJobs} className="min-h-[48px] px-4 rounded-xl bg-slate-900 text-white font-bold text-sm">
-          Scan Nearby Pickups
-        </button>
+    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Available delivery jobs</h2><p className="text-sm text-slate-600">Claim a ready order to begin delivery.</p></div>
+        <button onClick={refresh} className="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3"><RefreshCw className="h-4 w-4" /> Refresh</button>
       </div>
-
-      {statusMsg && (
-        <div role="status" className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 font-semibold text-sm">
-          {statusMsg}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {jobs.map((j) => (
-          <div key={j.delivId} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
-            <div className="font-bold flex items-center gap-2">
-              <MapPin className="w-5 h-5 text-orange-600" />
-              <span>Pickup Order #{j.orderId.slice(0, 8)}</span>
-            </div>
-            <p className="text-xs text-slate-600">
-              Pickup: ({j.pickupLat}, {j.pickupLng}) → Drop: ({j.dropLat}, {j.dropLng})
-            </p>
-            <button
-              type="button"
-              onClick={() => claimJob(j.orderId)}
-              className="w-full min-h-[52px] rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold"
-            >
-              Accept Delivery (Atomic SETNX Lock)
-            </button>
-          </div>
-        ))}
-      </div>
-
-      {claimedOrderId && (
-        <div className="bg-white p-5 rounded-2xl border-2 border-blue-600 flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={sendGpsPing}
-            className="min-h-[52px] px-5 rounded-xl bg-blue-700 text-white font-bold"
-          >
-            Stream Live GPS Coordinate
-          </button>
-          <button
-            type="button"
-            onClick={markDelivered}
-            className="min-h-[52px] px-5 rounded-xl bg-emerald-700 text-white font-bold"
-          >
-            Confirm Order Delivered
-          </button>
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {loading ? <p>Loading jobs…</p> : deliveries.length === 0 ? <p className="rounded-lg bg-slate-50 p-4 text-slate-600">No ready deliveries available.</p> : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {deliveries.map((delivery) => (
+            <article key={delivery.delivId} className="rounded-xl border border-slate-200 p-4">
+              <div className="flex items-center justify-between"><h3 className="font-bold">Order #{delivery.orderId.slice(0, 8)}</h3><StatusBadge status={delivery.status} /></div>
+              <p className="mt-3 text-sm text-slate-600">Pickup: {delivery.pickupLat}, {delivery.pickupLng}</p>
+              <p className="text-sm text-slate-600">Drop-off: {delivery.dropLat}, {delivery.dropLng}</p>
+              <button onClick={() => claim(delivery.orderId)} className="mt-4 min-h-11 w-full rounded-lg bg-orange-600 font-bold text-white">Accept delivery</button>
+            </article>
+          ))}
         </div>
       )}
     </section>
   );
 }
 
-/* ==================== 4. ADMIN DASHBOARD (/admin) ==================== */
-function AdminPortal() {
-  const [orders, setOrders] = useState([]);
-  const [alerts, setAlerts] = useState([]);
+function ActiveDelivery() {
+  const { user, api } = useAuth();
+  const [deliveries, setDeliveries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
-  useEffect(() => {
-    fetch("/api/orders").then((r) => r.json()).then(setOrders).catch(() => {});
-    fetch("/api/notifications").then((r) => r.json()).then(setAlerts).catch(() => {});
-  }, []);
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await api(`/api/deliveries/partner/${user.userId}`);
+      setDeliveries(data.filter((delivery) => delivery.status !== "DELIVERED" && delivery.status !== "CANCELLED"));
+      setError("");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [api, user.userId]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const updateLocation = async (delivery) => {
+    if (!navigator.geolocation) {
+      setError("Location access is not available in this browser.");
+      return;
+    }
+    try {
+      const position = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000 }));
+      await api("/api/deliveries/gps", {
+        method: "POST",
+        body: JSON.stringify({
+          orderId: delivery.orderId,
+          partnerId: user.userId,
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        }),
+      });
+      setNotice("Your latest location and delivery ETA were updated.");
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message || "Could not read your current location.");
+    }
+  };
+
+  const complete = async (orderId) => {
+    try {
+      await api(`/api/deliveries/${orderId}/complete`, { method: "POST" });
+      setNotice("Delivery marked complete.");
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
 
   return (
-    <section aria-label="Platform Admin Oversight" className="space-y-6">
-      <div className="bg-white p-5 rounded-2xl border border-slate-200">
-        <h2 className="text-xl font-bold">{DEMO_USERS.ADMIN.name} — Ecosystem Oversight</h2>
-        <p className="text-sm text-slate-600">Real-time Kafka event stream audit &amp; platform-wide order monitoring</p>
+    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Active deliveries</h2><p className="text-sm text-slate-600">Share location updates and complete delivered orders.</p></div>
+        <button onClick={refresh} className="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3"><RefreshCw className="h-4 w-4" /> Refresh</button>
       </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200">
-          <h3 className="font-bold text-base mb-3 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-orange-600" /> All Platform Orders ({orders.length})
-          </h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-600">
-                  <th className="py-2">Order ID</th>
-                  <th className="py-2">Status</th>
-                  <th className="py-2">Total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {orders.map((o) => (
-                  <tr key={o.orderId}>
-                    <td className="py-2 font-mono text-xs">{o.orderId.slice(0, 12)}...</td>
-                    <td className="py-2 font-semibold">{o.status}</td>
-                    <td className="py-2">₹{o.totalAmt}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {loading ? <p>Loading deliveries…</p> : deliveries.length === 0 ? <p className="rounded-lg bg-slate-50 p-4 text-slate-600">You have no active deliveries. Check Available Jobs for ready orders.</p> : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {deliveries.map((delivery) => (
+            <article key={delivery.delivId} className="space-y-3 rounded-xl border border-slate-200 p-4">
+              <div className="flex items-center justify-between"><h3 className="font-bold">Order #{delivery.orderId.slice(0, 8)}</h3><StatusBadge status={delivery.status} /></div>
+              <p className="text-sm text-slate-600">ETA: {delivery.etaMins} min</p>
+              <p className="text-sm text-slate-600">Destination: {delivery.dropLat}, {delivery.dropLng}</p>
+              <div className="flex flex-wrap gap-2">
+                <button onClick={() => updateLocation(delivery)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm"><Navigation className="h-4 w-4" /> Update location</button>
+                <button onClick={() => complete(delivery.orderId)} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white"><PackageCheck className="h-4 w-4" /> Complete</button>
+              </div>
+            </article>
+          ))}
         </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200">
-          <h3 className="font-bold text-base mb-3">Kafka Event Bus Audit Log</h3>
-          <ul className="space-y-2 text-xs">
-            {alerts.length === 0 ? (
-              <li className="text-slate-500">No Kafka events captured yet. Place an order in Customer App to watch events flow.</li>
-            ) : (
-              alerts.map((a) => (
-                <li key={a.eventId} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                  <div className="font-bold text-slate-900">{a.status} — Order #{a.orderId?.slice(0, 8)}</div>
-                  <div className="text-slate-600">{a.message}</div>
-                </li>
-              ))
-            )}
-          </ul>
-        </div>
-      </div>
+      )}
     </section>
+  );
+}
+
+function AdminPortal() {
+  const { api } = useAuth();
+  const [dashboard, setDashboard] = useState({ users: [], restaurants: [], orders: [], deliveries: [], notifications: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [users, restaurants, orders, deliveries, notifications] = await Promise.all([
+        api("/api/users"),
+        api("/api/restaurants"),
+        api("/api/orders"),
+        api("/api/deliveries/available"),
+        api("/api/notifications"),
+      ]);
+      setDashboard({ users, restaurants, orders, deliveries, notifications });
+      setError("");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const verifyRestaurant = async (restId) => {
+    try {
+      await api(`/api/restaurants/${restId}/verify`, { method: "PATCH" });
+      setNotice("Restaurant verification updated.");
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  const changeOrderStatus = async (orderId, status) => {
+    try {
+      await api(`/api/orders/${orderId}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+      setNotice(`Order status updated to ${status}.`);
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  const revenue = dashboard.orders
+    .filter((order) => order.status !== "CANCELLED")
+    .reduce((sum, order) => sum + Number(order.totalAmt || 0), 0);
+  const pendingVerification = dashboard.restaurants.filter((restaurant) => !restaurant.fssaiVerified).length;
+  const activeOrders = dashboard.orders.filter((order) => !["DELIVERED", "CANCELLED"].includes(order.status)).length;
+
+  return (
+    <div className="space-y-6">
+      <section className="flex flex-wrap items-end justify-between gap-3">
+        <div><p className="text-sm font-bold uppercase tracking-wide text-orange-700">Platform operations</p><h2 className="text-2xl font-extrabold">Admin console</h2><p className="text-sm text-slate-600">Review live accounts, orders, restaurants, and delivery activity.</p></div>
+        <button onClick={refresh} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 font-semibold"><RefreshCw className="h-4 w-4" /> Refresh data</button>
+      </section>
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {loading ? <p className="rounded-xl bg-white p-5">Loading platform data…</p> : (
+        <>
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            {[
+              ["Accounts", dashboard.users.length],
+              ["Restaurants", dashboard.restaurants.length],
+              ["Needs verification", pendingVerification],
+              ["Active orders", activeOrders],
+              ["Order value", money(revenue)],
+            ].map(([label, value]) => <article key={label} className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-600">{label}</p><p className="mt-2 text-2xl font-extrabold">{value}</p></article>)}
+          </section>
+
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 p-5"><h3 className="text-lg font-bold">Restaurant verification</h3><p className="text-sm text-slate-600">Only verified, open restaurants appear in the customer catalog.</p></div>
+            <div className="divide-y divide-slate-100">
+              {dashboard.restaurants.map((restaurant) => (
+                <div key={restaurant.restId} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div><p className="font-bold">{restaurant.name}</p><p className="text-sm text-slate-600">{restaurant.cuisine} · owner {restaurant.ownerId}</p></div>
+                  <div className="flex items-center gap-3"><StatusBadge status={restaurant.fssaiVerified ? "VERIFIED" : "PENDING"} />
+                    {!restaurant.fssaiVerified && <button onClick={() => verifyRestaurant(restaurant.restId)} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white"><Check className="h-4 w-4" /> Verify</button>}
+                  </div>
+                </div>
+              ))}
+              {dashboard.restaurants.length === 0 && <p className="p-4 text-slate-500">No restaurants found.</p>}
+            </div>
+          </section>
+
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 p-5"><h3 className="text-lg font-bold">Order management</h3><p className="text-sm text-slate-600">Current order value excludes cancelled orders.</p></div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-600"><tr><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Created</th><th className="p-3">Status</th><th className="p-3">Total</th><th className="p-3">Actions</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {dashboard.orders.map((order) => (
+                    <tr key={order.orderId}>
+                      <td className="p-3 font-semibold">#{order.orderId.slice(0, 8)}</td>
+                      <td className="p-3">{order.custId}</td>
+                      <td className="p-3">{formatDate(order.createdAt)}</td>
+                      <td className="p-3"><StatusBadge status={order.status} /></td>
+                      <td className="p-3 font-semibold">{money(order.totalAmt)}</td>
+                      <td className="p-3"><div className="flex flex-wrap gap-2">{nextOrderStatuses(order.status).map((status) => <button key={status} onClick={() => changeOrderStatus(order.orderId, status)} className={`min-h-9 rounded px-2 text-xs font-bold ${status === "CANCELLED" ? "border border-red-300 text-red-700" : "bg-slate-900 text-white"}`}>{status === "CANCELLED" ? "Cancel" : status}</button>)}</div></td>
+                    </tr>
+                  ))}
+                  {dashboard.orders.length === 0 && <tr><td className="p-4 text-slate-500" colSpan="6">No orders have been placed yet.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="grid gap-4 lg:grid-cols-2">
+            <article className="rounded-2xl border border-slate-200 bg-white p-5">
+              <h3 className="text-lg font-bold">Delivery queue</h3><p className="text-sm text-slate-600">{dashboard.deliveries.length} jobs waiting for a delivery partner.</p>
+              <ul className="mt-3 divide-y">{dashboard.deliveries.slice(0, 5).map((delivery) => <li key={delivery.delivId} className="flex justify-between py-2 text-sm"><span>Order #{delivery.orderId.slice(0, 8)}</span><StatusBadge status={delivery.status} /></li>)}</ul>
+              {dashboard.deliveries.length === 0 && <p className="mt-3 text-sm text-slate-500">No unassigned deliveries.</p>}
+            </article>
+            <article className="rounded-2xl border border-slate-200 bg-white p-5">
+              <h3 className="text-lg font-bold">Recent system activity</h3>
+              <ul className="mt-3 divide-y">{dashboard.notifications.slice(0, 5).map((event, index) => <li key={event.eventId || `${event.orderId}-${index}`} className="py-2 text-sm"><p className="font-semibold">{event.message || event.status}</p><p className="text-xs text-slate-500">Order {event.orderId} · {formatDate(event.occurredAt)}</p></li>)}</ul>
+              {dashboard.notifications.length === 0 && <p className="mt-3 text-sm text-slate-500">No recent events.</p>}
+            </article>
+          </section>
+
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 p-5"><h3 className="text-lg font-bold">Registered accounts</h3><p className="text-sm text-slate-600">Password hashes are never returned by the admin API.</p></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-600"><tr><th className="p-3">Name</th><th className="p-3">Email</th><th className="p-3">Phone</th><th className="p-3">Role</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">{dashboard.users.map((account) => <tr key={account.userId}><td className="p-3 font-semibold">{account.name}</td><td className="p-3">{account.email}</td><td className="p-3">{account.phone}</td><td className="p-3">{account.role}</td></tr>)}</tbody>
+            </table></div>
+          </section>
+        </>
+      )}
+    </div>
   );
 }

@@ -13,7 +13,7 @@ import java.util.UUID;
 @Inheritance(strategy = InheritanceType.JOINED)
 @Getter
 @Setter
-public abstract class User {
+public class User {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
