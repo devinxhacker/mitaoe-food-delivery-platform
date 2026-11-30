@@ -1,0 +1,9 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* WCAG 2.1 Level AA Operable: High-visibility keyboard focus rings (Slide 10) */
+*:focus-visible {
+  outline: 3px solid #ea580c;
+  outline-offset: 2px;
+}

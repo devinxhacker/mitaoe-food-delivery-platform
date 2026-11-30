@@ -1,0 +1,320 @@
+services:
+  # ==================== EDGE & LOAD BALANCING (Slide 4) ====================
+  nginx-lb:
+    image: nginx:1.27-alpine
+    container_name: food-nginx-lb
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api-gateway
+      - frontend
+    networks:
+      - food-net
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    container_name: food-api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATA_REDIS_HOST: redis
+      JWT_SECRET: MitaoeFoodDeliverySuperSecretKey2026ForJWTSigning256Bit!
+      USER_SERVICE_URI: http://user-service:8081
+      RESTAURANT_SERVICE_URI: http://restaurant-menu-service:8082
+      ORDER_SERVICE_URI: http://order-service:8083
+      PAYMENT_SERVICE_URI: http://payment-service:8084
+      DELIVERY_SERVICE_URI: http://delivery-tracking-service:8085
+      NOTIFICATION_SERVICE_URI: http://notification-service:8086
+    depends_on:
+      - redis
+    networks:
+      - food-net
+
+  # ==================== DATA & STORAGE LAYER (Slides 4, 5, 6) ====================
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: food-postgres-postgis
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: food_delivery_db
+      POSTGRES_USER: foodadmin
+      POSTGRES_PASSWORD: foodpassword
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U foodadmin -d food_delivery_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - food-net
+
+  mongodb:
+    image: mongo:7.0
+    container_name: food-mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: food_menu_db
+    volumes:
+      - mongo_data:/data/db
+      - ./infra/mongo/init-menus.js:/docker-entrypoint-initdb.d/init-menus.js:ro
+    networks:
+      - food-net
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: food-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - food-net
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.2
+    container_name: food-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    networks:
+      - food-net
+
+  # minio:
+  #   image: minio/minio:RELEASE.2024-11-07T00-52-20Z
+  #   container_name: food-minio-s3
+  #   command: server /data --console-address ":9001"
+  #   ports:
+  #     - "9000:9000"
+  #     - "9001:9001"
+  #   environment:
+  #     MINIO_ROOT_USER: minioadmin
+  #     MINIO_ROOT_PASSWORD: minioadmin123
+  #   volumes:
+  #     - minio_data:/data
+  #   networks:
+  #     - food-net
+
+  # ==================== 3-BROKER APACHE KAFKA CLUSTER (Slide 7 RF=3) ====================
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    container_name: food-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - food-net
+
+  kafka-1:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: food-kafka-1
+    depends_on: [zookeeper]
+    ports: ["9092:9092"]
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+    networks:
+      - food-net
+
+  kafka-2:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: food-kafka-2
+    depends_on: [zookeeper]
+    ports: ["9093:9093"]
+    environment:
+      KAFKA_BROKER_ID: 2
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:29093,PLAINTEXT_HOST://localhost:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+    networks:
+      - food-net
+
+  kafka-3:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: food-kafka-3
+    depends_on: [zookeeper]
+    ports: ["9094:9094"]
+    environment:
+      KAFKA_BROKER_ID: 3
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:29094,PLAINTEXT_HOST://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+    networks:
+      - food-net
+
+  # ==================== 6 DOMAIN MICROSERVICES (Slide 4) ====================
+  user-service:
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
+    container_name: food-user-service
+    ports: ["8081:8081"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/food_delivery_db
+      SPRING_DATASOURCE_USERNAME: foodadmin
+      SPRING_DATASOURCE_PASSWORD: foodpassword
+      JWT_SECRET: MitaoeFoodDeliverySuperSecretKey2026ForJWTSigning256Bit!
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - food-net
+
+  restaurant-menu-service:
+    build:
+      context: .
+      dockerfile: restaurant-menu-service/Dockerfile
+    container_name: food-restaurant-service
+    ports: ["8082:8082"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/food_delivery_db
+      SPRING_DATASOURCE_USERNAME: foodadmin
+      SPRING_DATASOURCE_PASSWORD: foodpassword
+      SPRING_DATA_MONGODB_URI: mongodb://mongodb:27017/food_menu_db
+      SPRING_DATA_REDIS_HOST: redis
+      ELASTICSEARCH_URIS: http://elasticsearch:9200
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29093,kafka-3:29094
+      MINIO_ENDPOINT: http://minio:9000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongodb:
+        condition: service_started
+      redis:
+        condition: service_started
+      elasticsearch:
+        condition: service_started
+    networks:
+      - food-net
+
+  order-service:
+    build:
+      context: .
+      dockerfile: order-service/Dockerfile
+    container_name: food-order-service
+    ports: ["8083:8083"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/food_delivery_db
+      SPRING_DATASOURCE_USERNAME: foodadmin
+      SPRING_DATASOURCE_PASSWORD: foodpassword
+      SPRING_DATA_REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29093,kafka-3:29094
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      kafka-1:
+        condition: service_started
+    networks:
+      - food-net
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: payment-service/Dockerfile
+    container_name: food-payment-service
+    ports: ["8084:8084"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/food_delivery_db
+      SPRING_DATASOURCE_USERNAME: foodadmin
+      SPRING_DATASOURCE_PASSWORD: foodpassword
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29093,kafka-3:29094
+      STRIPE_WEBHOOK_SECRET: whsec_test_mitaoe_secret
+      RAZORPAY_WEBHOOK_SECRET: rzp_test_mitaoe_secret
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-1:
+        condition: service_started
+    networks:
+      - food-net
+
+  delivery-tracking-service:
+    build:
+      context: .
+      dockerfile: delivery-tracking-service/Dockerfile
+    container_name: food-delivery-service
+    ports: ["8085:8085"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/food_delivery_db
+      SPRING_DATASOURCE_USERNAME: foodadmin
+      SPRING_DATASOURCE_PASSWORD: foodpassword
+      SPRING_DATA_REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29093,kafka-3:29094
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      kafka-1:
+        condition: service_started
+    networks:
+      - food-net
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    container_name: food-notification-service
+    ports: ["8086:8086"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/food_delivery_db
+      SPRING_DATASOURCE_USERNAME: foodadmin
+      SPRING_DATASOURCE_PASSWORD: foodpassword
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29093,kafka-3:29094
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-1:
+        condition: service_started
+    networks:
+      - food-net
+
+  # ==================== UNIFIED 4-PORTAL REACT FRONTEND (Slides 9 & 10) ====================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: food-frontend-portals
+    ports: ["3000:80"]
+    networks:
+      - food-net
+
+volumes:
+  postgres_data:
+  mongo_data:
+  redis_data:
+  es_data:
+  minio_data:
+
+networks:
+  food-net:
+    driver: bridge

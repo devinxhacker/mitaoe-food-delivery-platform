@@ -1,0 +1,19 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/food_delivery_db}
+    username: ${SPRING_DATASOURCE_USERNAME:foodadmin}
+    password: ${SPRING_DATASOURCE_PASSWORD:foodpassword}
+  jpa:
+    hibernate:
+      ddl-auto: none
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+payment:
+  stripe-webhook-secret: ${STRIPE_WEBHOOK_SECRET:whsec_test_mitaoe_secret}
+  razorpay-webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:rzp_test_mitaoe_secret}
