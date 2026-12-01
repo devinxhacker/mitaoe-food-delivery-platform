@@ -123,6 +123,7 @@ frontend/.env.*.local
 # =========================
 docker-compose.override.yml
 .dockerignore
+!.dockerignore
 
 # =========================
 # Database

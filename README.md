@@ -167,9 +167,10 @@ Compose reads the root `.env` and maps the required values into the relevant ser
 | `JWT_SECRET` | Shared signing key for gateway and user service; use a random key of at least 32 characters outside local demos |
 | `USER_SERVICE_URI`, `RESTAURANT_SERVICE_URI`, `ORDER_SERVICE_URI`, `PAYMENT_SERVICE_URI`, `DELIVERY_SERVICE_URI`, `NOTIFICATION_SERVICE_URI` | Internal API gateway routes |
 | `VITE_API_URL` | API URL embedded in the frontend image at build time |
-| `STRIPE_WEBHOOK_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Webhook configuration; demo values do not process real payments |
+| `STRIPE_WEBHOOK_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Payment webhook configuration |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay API credentials; keep secrets only in the ignored local `.env` |
 
-Compose builds backend database URLs using the database credentials and internal service names. The same `.env` is used by `docker-compose.infra.yml`. Rebuild the frontend image after changing `VITE_API_URL`. Changing `POSTGRES_PASSWORD` in `.env` does not update a password already stored in an existing PostgreSQL volume. Never use demo secrets for production.
+Compose builds backend database URLs using the database credentials and internal service names. The same `.env` is used by `docker-compose.infra.yml`. Rebuild the frontend image after changing `VITE_API_URL`. Changing `POSTGRES_PASSWORD` in `.env` does not update a password already stored in an existing PostgreSQL volume. Razorpay credentials are configured for the payment service, but its current checkout endpoint is simulated and does not create or verify live Razorpay orders. Never use demo secrets for production.
 
 ### Database Initialization
 - PostgreSQL: SQL scripts in `infra/postgres/init.sql`
